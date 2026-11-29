@@ -144,3 +144,109 @@ class TestMonitoringAndDetection:
         cycle_five = test_client.get("/api/v1/monitoring/metrics")
         assert len(cycle_five.json()["newly_detected_incidents"]) == 1
         assert cycle_five.json()["newly_detected_incidents"][0] != first_incident_id
+
+    def test_cpu_memory_and_critical_threshold_detection(
+        self,
+        test_client: TestClient,
+    ) -> None:
+        scenarios = [
+            {
+                "service": "cpu-test-service",
+                "cpu_usage_percent": 90.0,
+                "memory_usage_percent": 50.0,
+                "error_rate": 0.01,
+                "response_time_ms": 100.0,
+                "expected_severity": "medium",
+            },
+            {
+                "service": "memory-test-service",
+                "cpu_usage_percent": 50.0,
+                "memory_usage_percent": 90.0,
+                "error_rate": 0.01,
+                "response_time_ms": 100.0,
+                "expected_severity": "medium",
+            },
+            {
+                "service": "critical-error-test-service",
+                "cpu_usage_percent": 50.0,
+                "memory_usage_percent": 50.0,
+                "error_rate": 0.50,
+                "response_time_ms": 100.0,
+                "expected_severity": "critical",
+            },
+            {
+                "service": "high-latency-test-service",
+                "cpu_usage_percent": 50.0,
+                "memory_usage_percent": 50.0,
+                "error_rate": 0.01,
+                "response_time_ms": 3000.0,
+                "expected_severity": "high",
+            },
+        ]
+
+        for scenario in scenarios:
+            scenario = scenario.copy()
+            expected_severity = scenario.pop("expected_severity")
+
+            payload = {
+                **scenario,
+                "health_status": "degraded",
+                "recent_logs": [
+                    f"[SYNTHETIC] Monitoring test for {scenario['service']}"
+                ],
+            }
+
+            response = test_client.post(
+                "/api/v1/monitoring/simulate",
+                json=payload,
+            )
+
+            assert response.status_code == 200
+
+            created_ids = response.json()["newly_detected_incidents"]
+            assert len(created_ids) == 1
+
+            incident_response = test_client.get(
+                f"/api/v1/incidents/{created_ids[0]}"
+            )
+
+            assert incident_response.status_code == 200
+            assert incident_response.json()["severity"] == expected_severity
+
+    def test_invalid_synthetic_telemetry_payloads_are_rejected(
+        self,
+        test_client: TestClient,
+    ) -> None:
+        invalid_payloads = [
+            {
+                "service": "invalid-error-rate",
+                "error_rate": 1.1,
+            },
+            {
+                "service": "invalid-cpu",
+                "cpu_usage_percent": 101.0,
+            },
+            {
+                "service": "invalid-memory",
+                "memory_usage_percent": -1.0,
+            },
+            {
+                "service": "invalid-response-time",
+                "response_time_ms": -1.0,
+            },
+            {
+                "service": "",
+            },
+            {
+                "service": "unknown-field-service",
+                "unexpected_field": "invalid",
+            },
+        ]
+
+        for payload in invalid_payloads:
+            response = test_client.post(
+                "/api/v1/monitoring/simulate",
+                json=payload,
+            )
+
+            assert response.status_code == 422
