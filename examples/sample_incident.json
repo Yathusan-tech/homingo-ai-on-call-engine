@@ -1,0 +1,13 @@
+{
+  "incident_id": "INC-001",
+  "service": "test-api",
+  "severity": "high",
+  "logs": [
+    "Database connection failed",
+    "Request returned HTTP 500"
+  ],
+  "metrics": {
+    "error_rate": 0.45,
+    "response_time_ms": 3200
+  }
+}

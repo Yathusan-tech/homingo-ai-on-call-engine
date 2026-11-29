@@ -1,0 +1,61 @@
+"""SQLite database engine and session management via SQLAlchemy."""
+
+from __future__ import annotations
+
+from collections.abc import Generator
+from pathlib import Path
+
+from sqlalchemy import Engine, create_engine, event
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
+
+class Base(DeclarativeBase):
+    """Declarative base class for all backend ORM models."""
+
+
+def create_sqlite_engine(database_url: str) -> Engine:
+    """Creates a SQLAlchemy engine configured for local SQLite usage with FK enforcement."""
+    if database_url.startswith("sqlite:///") and ":memory:" not in database_url:
+        db_file_str = database_url.replace("sqlite:///", "", 1)
+        Path(db_file_str).parent.mkdir(parents=True, exist_ok=True)
+
+    connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
+    engine = create_engine(database_url, connect_args=connect_args, future=True)
+
+    if database_url.startswith("sqlite"):
+        @event.listens_for(engine, "connect")
+        def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record) -> None:  # type: ignore[no-untyped-def]
+            cursor = dbapi_connection.cursor()
+            try:
+                cursor.execute("PRAGMA foreign_keys=ON")
+                cursor.execute("PRAGMA busy_timeout=5000")
+            finally:
+                cursor.close()
+
+    return engine
+
+
+class DatabaseManager:
+    """Manages the SQLAlchemy engine and session factory for the FastAPI app."""
+
+    def __init__(self, database_url: str) -> None:
+        self.database_url = database_url
+        self.engine = create_sqlite_engine(database_url)
+        self.session_factory = sessionmaker(
+            bind=self.engine,
+            autocommit=False,
+            autoflush=False,
+            expire_on_commit=False,
+        )
+
+    def create_tables(self) -> None:
+        """Creates all registered database tables if they do not exist."""
+        Base.metadata.create_all(bind=self.engine)
+
+    def get_session(self) -> Generator[Session, None, None]:
+        """Yields a SQLAlchemy database session and closes it after request completion."""
+        session = self.session_factory()
+        try:
+            yield session
+        finally:
+            session.close()

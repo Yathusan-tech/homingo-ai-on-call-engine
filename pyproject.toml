@@ -1,0 +1,15 @@
+[project]
+name = "ai-oncall-engine"
+version = "0.1.0"
+description = "AI On-Call Engineer Investigation Engine (Homingo Hack Days B3)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.0.0",
+    "python-dotenv>=1.0.0",
+    "google-genai>=1.0.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

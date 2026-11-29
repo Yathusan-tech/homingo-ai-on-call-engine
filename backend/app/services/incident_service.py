@@ -1,0 +1,169 @@
+"""Business logic and SQLite persistence operations for Incident management."""
+
+from __future__ import annotations
+
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from ..models.incident import (
+    ACTIVE_INCIDENT_STATUSES,
+    IncidentCreate,
+    IncidentORM,
+    IncidentResponse,
+    IncidentSeverity,
+    IncidentStatus,
+    IncidentStatusUpdate,
+    generate_incident_id,
+    utc_now,
+    validate_incident_id_format,
+)
+
+
+class IncidentServiceError(Exception):
+    """Base exception for incident service operations."""
+
+
+class InvalidIncidentIdError(IncidentServiceError):
+    """Raised when a supplied incident_id fails format validation."""
+
+
+class IncidentNotFoundError(IncidentServiceError):
+    """Raised when an incident_id does not exist in SQLite."""
+
+
+class DuplicateIncidentError(IncidentServiceError):
+    """Raised when attempting to create an incident with an already-existing incident_id."""
+
+
+class IncidentPersistenceError(IncidentServiceError):
+    """Raised when a SQLite read or write operation for incidents fails (HTTP 500)."""
+
+
+class IncidentService:
+    """Provides CRUD and deduplication queries over the SQLite `incidents` table."""
+
+    @staticmethod
+    def create_incident(
+        session: Session,
+        payload: IncidentCreate,
+        condition_key: str | None = None,
+    ) -> IncidentResponse:
+        """Creates and persists a new incident record."""
+        incident_id = payload.incident_id or generate_incident_id()
+
+        existing = session.get(IncidentORM, incident_id)
+        if existing is not None:
+            raise DuplicateIncidentError(f"Incident '{incident_id}' already exists.")
+
+        record = IncidentORM(
+            incident_id=incident_id,
+            service=payload.service,
+            severity=payload.severity.value,
+            status=payload.status.value,
+            description=payload.description,
+            timestamp=payload.timestamp or utc_now(),
+            condition_key=condition_key,
+        )
+        record.logs = payload.logs
+        record.metrics = payload.metrics
+
+        session.add(record)
+        try:
+            session.commit()
+            session.refresh(record)
+        except IntegrityError as exc:
+            session.rollback()
+            raise DuplicateIncidentError(f"Incident '{incident_id}' already exists.") from exc
+        except SQLAlchemyError as exc:
+            session.rollback()
+            raise IncidentPersistenceError("Failed to persist incident in SQLite.") from exc
+        return IncidentResponse.from_orm_record(record)
+
+    @staticmethod
+    def list_incidents(
+        session: Session,
+        service: str | None = None,
+        status: IncidentStatus | None = None,
+        severity: IncidentSeverity | None = None,
+    ) -> list[IncidentResponse]:
+        """Lists incidents ordered from newest to oldest, with optional filters."""
+        stmt = select(IncidentORM).order_by(
+            IncidentORM.timestamp.desc(),
+            IncidentORM.incident_id.desc(),
+        )
+        if service:
+            stmt = stmt.where(IncidentORM.service == service.strip())
+        if status:
+            stmt = stmt.where(IncidentORM.status == status.value)
+        if severity:
+            stmt = stmt.where(IncidentORM.severity == severity.value)
+
+        rows = session.scalars(stmt).all()
+        return [IncidentResponse.from_orm_record(row) for row in rows]
+
+    @staticmethod
+    def get_incident(session: Session, incident_id: str) -> IncidentResponse:
+        """Retrieves a single incident by ID, validating ID format first."""
+        try:
+            cleaned_id = validate_incident_id_format(incident_id)
+        except ValueError as exc:
+            raise InvalidIncidentIdError(str(exc)) from exc
+
+        record = session.get(IncidentORM, cleaned_id)
+        if record is None:
+            raise IncidentNotFoundError(f"Incident '{cleaned_id}' was not found.")
+        return IncidentResponse.from_orm_record(record)
+
+    @staticmethod
+    def update_incident_status(
+        session: Session,
+        incident_id: str,
+        update: IncidentStatusUpdate,
+    ) -> IncidentResponse:
+        """Updates the lifecycle status of an existing incident."""
+        try:
+            cleaned_id = validate_incident_id_format(incident_id)
+        except ValueError as exc:
+            raise InvalidIncidentIdError(str(exc)) from exc
+
+        record = session.get(IncidentORM, cleaned_id)
+        if record is None:
+            raise IncidentNotFoundError(f"Incident '{cleaned_id}' was not found.")
+
+        record.status = update.status.value
+        try:
+            session.commit()
+            session.refresh(record)
+        except SQLAlchemyError as exc:
+            session.rollback()
+            raise IncidentPersistenceError(
+                f"Failed to update status for incident '{cleaned_id}' in SQLite."
+            ) from exc
+        return IncidentResponse.from_orm_record(record)
+
+    @staticmethod
+    def find_active_incident_by_condition(
+        session: Session,
+        condition_key: str,
+    ) -> IncidentORM | None:
+        """Finds any active ('detected' or 'investigating') incident for a detection condition."""
+        stmt = (
+            select(IncidentORM)
+            .where(
+                IncidentORM.condition_key == condition_key,
+                IncidentORM.status.in_(ACTIVE_INCIDENT_STATUSES),
+            )
+            .limit(1)
+        )
+        return session.scalars(stmt).first()
+
+    @staticmethod
+    def count_active_incidents_by_service(session: Session) -> dict[str, int]:
+        """Returns active incident counts grouped by service name."""
+        stmt = (
+            select(IncidentORM.service, func.count(IncidentORM.incident_id))
+            .where(IncidentORM.status.in_(ACTIVE_INCIDENT_STATUSES))
+            .group_by(IncidentORM.service)
+        )
+        return {service_name: int(count) for service_name, count in session.execute(stmt).all()}
