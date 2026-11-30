@@ -1,4 +1,4 @@
-"""Tests for application startup, CORS, Swagger docs, signal diagnostics, and health endpoints."""
+﻿"""Tests for application startup, CORS, Swagger docs, signal diagnostics, and health endpoints."""
 
 from __future__ import annotations
 
@@ -7,12 +7,14 @@ import signal
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 
 from backend.app.runtime_diagnostics import install_uvicorn_signal_diagnostics
 
 
 class TestAppStartupAndHealth:
-    """Covers startup metadata, OpenAPI/Swagger routes, CORS, and `/health` endpoints."""
+    """Covers startup metadata, OpenAPI/Swagger routes, CORS, and health endpoints."""
 
     def test_application_metadata_and_swagger_docs(self, test_client: TestClient) -> None:
         docs_resp = test_client.get("/docs")
@@ -42,6 +44,37 @@ class TestAppStartupAndHealth:
         assert body["status"] == "healthy"
         assert body["database"] == "connected"
         assert body["version"] == "0.2.0"
+
+    @pytest.mark.parametrize("path", ["/health", "/api/v1/health"])
+    def test_health_reports_degraded_when_database_query_fails(
+        self,
+        test_client: TestClient,
+        monkeypatch: pytest.MonkeyPatch,
+        path: str,
+    ) -> None:
+        def fail_database_query(
+            session: Session,
+            statement: object,
+            *args: object,
+            **kwargs: object,
+        ) -> None:
+            raise OperationalError(
+                "SELECT 1",
+                {},
+                RuntimeError("simulated database connection failure"),
+            )
+
+        monkeypatch.setattr(Session, "execute", fail_database_query)
+
+        response = test_client.get(path)
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["status"] == "degraded"
+        assert body["database"] == "error"
+        assert body["ai_engine_ready"] is True
+        assert body["monitoring_mode"] == "synthetic"
+        assert "timestamp" in body
 
     def test_cors_preflight_allows_local_frontend_origin(self, test_client: TestClient) -> None:
         resp = test_client.options(
