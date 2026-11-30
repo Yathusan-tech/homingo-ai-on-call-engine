@@ -11,7 +11,7 @@ from enum import Enum
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import DateTime, String, Text
+from sqlalchemy import DateTime, Index, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database import Base
@@ -72,7 +72,17 @@ class IncidentORM(Base):
     logs_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     metrics_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     condition_key: Mapped[str | None] = mapped_column(String(192), nullable=True, index=True)
-
+    __table_args__ = (
+        Index(
+            "uq_incidents_active_condition_key",
+            "condition_key",
+            unique=True,
+            sqlite_where=text(
+                "condition_key IS NOT NULL "
+                "AND status IN ('detected', 'investigating')"
+            ),
+        ),
+    )
     @property
     def logs(self) -> list[str]:
         return json.loads(self.logs_json)

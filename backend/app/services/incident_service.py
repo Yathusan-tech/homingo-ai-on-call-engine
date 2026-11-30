@@ -1,8 +1,10 @@
+
 """Business logic and SQLite persistence operations for Incident management."""
 
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -41,7 +43,7 @@ class IncidentPersistenceError(IncidentServiceError):
 
 
 class IncidentService:
-    """Provides CRUD and deduplication queries over the SQLite `incidents` table."""
+    """Provides CRUD and deduplication queries over the SQLite incidents table."""
 
     @staticmethod
     def create_incident(
@@ -54,7 +56,9 @@ class IncidentService:
 
         existing = session.get(IncidentORM, incident_id)
         if existing is not None:
-            raise DuplicateIncidentError(f"Incident '{incident_id}' already exists.")
+            raise DuplicateIncidentError(
+                f"Incident '{incident_id}' already exists."
+            )
 
         record = IncidentORM(
             incident_id=incident_id,
@@ -74,11 +78,87 @@ class IncidentService:
             session.refresh(record)
         except IntegrityError as exc:
             session.rollback()
-            raise DuplicateIncidentError(f"Incident '{incident_id}' already exists.") from exc
+            raise DuplicateIncidentError(
+                f"Incident '{incident_id}' already exists."
+            ) from exc
         except SQLAlchemyError as exc:
             session.rollback()
-            raise IncidentPersistenceError("Failed to persist incident in SQLite.") from exc
+            raise IncidentPersistenceError(
+                "Failed to persist incident in SQLite."
+            ) from exc
+
         return IncidentResponse.from_orm_record(record)
+
+    @staticmethod
+    def create_incident_if_condition_absent(
+        session: Session,
+        payload: IncidentCreate,
+        condition_key: str,
+    ) -> IncidentResponse | None:
+        """Atomically creates an incident unless an active condition already exists."""
+        incident_id = payload.incident_id or generate_incident_id()
+
+        record = IncidentORM(
+            incident_id=incident_id,
+            service=payload.service,
+            severity=payload.severity.value,
+            status=payload.status.value,
+            description=payload.description,
+            timestamp=payload.timestamp or utc_now(),
+            condition_key=condition_key,
+        )
+        record.logs = payload.logs
+        record.metrics = payload.metrics
+
+        statement = (
+            sqlite_insert(IncidentORM)
+            .values(
+                incident_id=record.incident_id,
+                service=record.service,
+                severity=record.severity,
+                status=record.status,
+                description=record.description,
+                timestamp=record.timestamp,
+                logs_json=record.logs_json,
+                metrics_json=record.metrics_json,
+                condition_key=record.condition_key,
+            )
+            .on_conflict_do_nothing(
+                index_elements=[IncidentORM.condition_key],
+                index_where=text(
+                    "condition_key IS NOT NULL "
+                    "AND status IN ('detected', 'investigating')"
+                ),
+            )
+        )
+
+        try:
+            result = session.execute(statement)
+
+            if result.rowcount == 0:
+                session.commit()
+                return None
+
+            session.commit()
+
+            created_record = session.get(IncidentORM, incident_id)
+            if created_record is None:
+                raise IncidentPersistenceError(
+                    "Incident was inserted but could not be retrieved."
+                )
+
+            return IncidentResponse.from_orm_record(created_record)
+
+        except IntegrityError as exc:
+            session.rollback()
+            raise DuplicateIncidentError(
+                f"Incident '{incident_id}' already exists."
+            ) from exc
+        except SQLAlchemyError as exc:
+            session.rollback()
+            raise IncidentPersistenceError(
+                "Failed to persist incident in SQLite."
+            ) from exc
 
     @staticmethod
     def list_incidents(
@@ -92,6 +172,7 @@ class IncidentService:
             IncidentORM.timestamp.desc(),
             IncidentORM.incident_id.desc(),
         )
+
         if service:
             stmt = stmt.where(IncidentORM.service == service.strip())
         if status:
@@ -103,7 +184,10 @@ class IncidentService:
         return [IncidentResponse.from_orm_record(row) for row in rows]
 
     @staticmethod
-    def get_incident(session: Session, incident_id: str) -> IncidentResponse:
+    def get_incident(
+        session: Session,
+        incident_id: str,
+    ) -> IncidentResponse:
         """Retrieves a single incident by ID, validating ID format first."""
         try:
             cleaned_id = validate_incident_id_format(incident_id)
@@ -112,7 +196,10 @@ class IncidentService:
 
         record = session.get(IncidentORM, cleaned_id)
         if record is None:
-            raise IncidentNotFoundError(f"Incident '{cleaned_id}' was not found.")
+            raise IncidentNotFoundError(
+                f"Incident '{cleaned_id}' was not found."
+            )
+
         return IncidentResponse.from_orm_record(record)
 
     @staticmethod
@@ -129,9 +216,12 @@ class IncidentService:
 
         record = session.get(IncidentORM, cleaned_id)
         if record is None:
-            raise IncidentNotFoundError(f"Incident '{cleaned_id}' was not found.")
+            raise IncidentNotFoundError(
+                f"Incident '{cleaned_id}' was not found."
+            )
 
         record.status = update.status.value
+
         try:
             session.commit()
             session.refresh(record)
@@ -140,6 +230,7 @@ class IncidentService:
             raise IncidentPersistenceError(
                 f"Failed to update status for incident '{cleaned_id}' in SQLite."
             ) from exc
+
         return IncidentResponse.from_orm_record(record)
 
     @staticmethod
@@ -147,7 +238,7 @@ class IncidentService:
         session: Session,
         condition_key: str,
     ) -> IncidentORM | None:
-        """Finds any active ('detected' or 'investigating') incident for a detection condition."""
+        """Finds an active incident for a detection condition."""
         stmt = (
             select(IncidentORM)
             .where(
@@ -156,14 +247,24 @@ class IncidentService:
             )
             .limit(1)
         )
+
         return session.scalars(stmt).first()
 
     @staticmethod
-    def count_active_incidents_by_service(session: Session) -> dict[str, int]:
-        """Returns active incident counts grouped by service name."""
+    def count_active_incidents_by_service(
+        session: Session,
+    ) -> dict[str, int]:
+        """Counts active incidents grouped by service name."""
         stmt = (
-            select(IncidentORM.service, func.count(IncidentORM.incident_id))
+            select(
+                IncidentORM.service,
+                func.count(IncidentORM.incident_id),
+            )
             .where(IncidentORM.status.in_(ACTIVE_INCIDENT_STATUSES))
             .group_by(IncidentORM.service)
         )
-        return {service_name: int(count) for service_name, count in session.execute(stmt).all()}
+
+        return {
+            service_name: int(count)
+            for service_name, count in session.execute(stmt).all()
+        }
