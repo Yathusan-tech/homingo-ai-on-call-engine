@@ -240,6 +240,7 @@ class TestMonitoringAndDetection:
             {"service": "invalid-memory", "memory_usage_percent": -1.0},
             {"service": "invalid-response-time", "response_time_ms": -1.0},
             {"service": ""},
+            {"service": "   "},
             {
                 "service": "unknown-field-service",
                 "unexpected_field": "invalid",
@@ -253,6 +254,20 @@ class TestMonitoringAndDetection:
             )
 
             assert response.status_code == 422
+
+    def test_simulate_endpoint_normalizes_dynamic_service_names(
+        self,
+        test_client: TestClient,
+    ) -> None:
+        response = test_client.post(
+            "/api/v1/monitoring/simulate?evaluate_rules=false",
+            json={
+                "service": "  custom-test-service  ",
+            },
+        )
+
+        assert response.status_code == 200
+        assert response.json()["snapshot"]["service"] == "custom-test-service"
 
     def test_concurrent_detection_creates_only_one_active_incident(
         self,

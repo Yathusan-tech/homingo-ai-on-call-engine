@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from threading import Lock
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..config import DetectionRuleConfig
 from ..models.incident import IncidentSeverity
@@ -104,6 +104,19 @@ class SyntheticTelemetryUpdate(BaseModel):
     recent_logs: list[str] = Field(
         default_factory=lambda: ["[SYNTHETIC] Request processed normally (HTTP 200)"]
     )
+
+    @field_validator("service", mode="before")
+    @classmethod
+    def check_non_blank_service(cls, value: object) -> str:
+        """Trim service names and reject empty or whitespace-only values."""
+        if not isinstance(value, str):
+            raise ValueError("Service name must be a string.")
+
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Service name cannot be empty or whitespace only.")
+
+        return cleaned
 
 
 class DetectedCondition(BaseModel):
