@@ -1,3 +1,4 @@
+
 """SQLite database engine and session management via SQLAlchemy."""
 
 from __future__ import annotations
@@ -5,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Generator
 from pathlib import Path
 
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 
@@ -19,12 +20,25 @@ def create_sqlite_engine(database_url: str) -> Engine:
         db_file_str = database_url.replace("sqlite:///", "", 1)
         Path(db_file_str).parent.mkdir(parents=True, exist_ok=True)
 
-    connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
-    engine = create_engine(database_url, connect_args=connect_args, future=True)
+    connect_args = (
+        {"check_same_thread": False}
+        if database_url.startswith("sqlite")
+        else {}
+    )
+
+    engine = create_engine(
+        database_url,
+        connect_args=connect_args,
+        future=True,
+    )
 
     if database_url.startswith("sqlite"):
+
         @event.listens_for(engine, "connect")
-        def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record) -> None:  # type: ignore[no-untyped-def]
+        def _enable_sqlite_foreign_keys(
+            dbapi_connection,
+            _connection_record,
+        ) -> None:
             cursor = dbapi_connection.cursor()
             try:
                 cursor.execute("PRAGMA foreign_keys=ON")
@@ -41,6 +55,7 @@ class DatabaseManager:
     def __init__(self, database_url: str) -> None:
         self.database_url = database_url
         self.engine = create_sqlite_engine(database_url)
+
         self.session_factory = sessionmaker(
             bind=self.engine,
             autocommit=False,
@@ -49,12 +64,63 @@ class DatabaseManager:
         )
 
     def create_tables(self) -> None:
-        """Creates all registered database tables if they do not exist."""
+        """Creates tables and safely initializes active incident deduplication."""
+        from .models import IncidentORM
+
         Base.metadata.create_all(bind=self.engine)
 
+        if self.engine.dialect.name != "sqlite":
+            raise RuntimeError(
+                "Active incident deduplication index currently requires SQLite."
+            )
+
+        with self.engine.connect() as connection:
+            duplicate_conditions = connection.execute(
+                text("""
+                    SELECT condition_key, COUNT(*) AS active_count
+                    FROM incidents
+                    WHERE condition_key IS NOT NULL
+                      AND status IN ('detected', 'investigating')
+                    GROUP BY condition_key
+                    HAVING COUNT(*) > 1
+                """)
+            ).all()
+
+        if duplicate_conditions:
+            details = ", ".join(
+                f"{key!r} ({count} active incidents)"
+                for key, count in duplicate_conditions
+            )
+
+            raise RuntimeError(
+                "Cannot initialize active incident deduplication: "
+                f"duplicate condition keys already exist: {details}. "
+                "Resolve these records manually before restarting."
+            )
+
+        deduplication_index = next(
+            (
+                index
+                for index in IncidentORM.__table__.indexes
+                if index.name == "uq_incidents_active_condition_key"
+            ),
+            None,
+        )
+
+        if deduplication_index is None:
+            raise RuntimeError(
+                "Active incident deduplication index is missing from ORM metadata."
+            )
+
+        deduplication_index.create(
+            bind=self.engine,
+            checkfirst=True,
+        )
+
     def get_session(self) -> Generator[Session, None, None]:
-        """Yields a SQLAlchemy database session and closes it after request completion."""
+        """Yields a database session and always closes it after use."""
         session = self.session_factory()
+
         try:
             yield session
         finally:

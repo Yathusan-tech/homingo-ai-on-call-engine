@@ -1,12 +1,26 @@
+
 """Tests for synthetic monitoring endpoints, detection rules, and deduplication."""
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from backend.app.database import DatabaseManager
+from backend.app.models.incident import (
+    IncidentCreate,
+    IncidentORM,
+    IncidentSeverity,
+    IncidentStatus,
+)
+from backend.app.services.incident_service import IncidentService
 
 
 class TestMonitoringAndDetection:
-    """Covers `/api/v1/monitoring/metrics`, `/services`, rule triggers, and deduplication."""
+    """Covers monitoring endpoints, rule triggers, and incident deduplication."""
 
     def test_metrics_endpoint_returns_synthetic_baseline_without_false_incidents(
         self,
@@ -58,7 +72,6 @@ class TestMonitoringAndDetection:
         )
         assert sim_resp.status_code == 200
         created_ids = sim_resp.json()["newly_detected_incidents"]
-        # Both elevated_error_rate (>= 0.10) and high_response_time (>= 1500ms) triggered
         assert len(created_ids) == 2
 
         services_resp = test_client.get("/api/v1/monitoring/services")
@@ -97,7 +110,6 @@ class TestMonitoringAndDetection:
         self,
         test_client: TestClient,
     ) -> None:
-        # Cycle 1: Inject elevated error rate on auth-service -> creates 1 incident
         sim_resp = test_client.post(
             "/api/v1/monitoring/simulate",
             json={
@@ -115,7 +127,6 @@ class TestMonitoringAndDetection:
         assert len(first_created) == 1
         first_incident_id = first_created[0]
 
-        # Cycle 2 & Cycle 3: Repeated polling of /api/v1/monitoring/metrics while breach persists
         cycle_two = test_client.get("/api/v1/monitoring/metrics")
         assert cycle_two.status_code == 200
         assert cycle_two.json()["newly_detected_incidents"] == []
@@ -124,7 +135,6 @@ class TestMonitoringAndDetection:
         assert cycle_three.status_code == 200
         assert cycle_three.json()["newly_detected_incidents"] == []
 
-        # Transition incident to 'investigating' -> still active, so Cycle 4 still must NOT duplicate
         test_client.patch(
             f"/api/v1/incidents/{first_incident_id}/status",
             json={"status": "investigating"},
@@ -132,11 +142,12 @@ class TestMonitoringAndDetection:
         cycle_four = test_client.get("/api/v1/monitoring/metrics")
         assert cycle_four.json()["newly_detected_incidents"] == []
 
-        # Verify total incident count for auth-service is still 1
-        listed = test_client.get("/api/v1/incidents", params={"service": "auth-service"}).json()
+        listed = test_client.get(
+            "/api/v1/incidents",
+            params={"service": "auth-service"},
+        ).json()
         assert len(listed) == 1
 
-        # Resolve the incident; if the condition is still degraded on the next cycle, a new incident is allowed
         test_client.patch(
             f"/api/v1/incidents/{first_incident_id}/status",
             json={"status": "resolved"},
@@ -218,25 +229,11 @@ class TestMonitoringAndDetection:
         test_client: TestClient,
     ) -> None:
         invalid_payloads = [
-            {
-                "service": "invalid-error-rate",
-                "error_rate": 1.1,
-            },
-            {
-                "service": "invalid-cpu",
-                "cpu_usage_percent": 101.0,
-            },
-            {
-                "service": "invalid-memory",
-                "memory_usage_percent": -1.0,
-            },
-            {
-                "service": "invalid-response-time",
-                "response_time_ms": -1.0,
-            },
-            {
-                "service": "",
-            },
+            {"service": "invalid-error-rate", "error_rate": 1.1},
+            {"service": "invalid-cpu", "cpu_usage_percent": 101.0},
+            {"service": "invalid-memory", "memory_usage_percent": -1.0},
+            {"service": "invalid-response-time", "response_time_ms": -1.0},
+            {"service": ""},
             {
                 "service": "unknown-field-service",
                 "unexpected_field": "invalid",
@@ -250,3 +247,64 @@ class TestMonitoringAndDetection:
             )
 
             assert response.status_code == 422
+
+    def test_concurrent_detection_creates_only_one_active_incident(
+        self,
+        sqlite_db_url: str,
+    ) -> None:
+        database = DatabaseManager(sqlite_db_url)
+        database.create_tables()
+
+        barrier = Barrier(2)
+
+        payload = IncidentCreate(
+            service="concurrent-test-service",
+            severity=IncidentSeverity.HIGH,
+            status=IncidentStatus.DETECTED,
+            description="Concurrent duplicate detection test",
+            logs=["[SYNTHETIC] Concurrent detection test"],
+            metrics={"error_rate": 0.25},
+        )
+
+        def attempt_creation():
+            session = database.session_factory()
+
+            try:
+                barrier.wait(timeout=5)
+
+                return IncidentService.create_incident_if_condition_absent(
+                    session=session,
+                    payload=payload,
+                    condition_key="concurrent-test-service:elevated_error_rate",
+                )
+            finally:
+                session.close()
+
+        try:
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                futures = [
+                    executor.submit(attempt_creation),
+                    executor.submit(attempt_creation),
+                ]
+                results = [future.result(timeout=10) for future in futures]
+
+            assert sum(result is not None for result in results) == 1
+            assert sum(result is None for result in results) == 1
+
+            with database.session_factory() as session:
+                active_incidents = session.scalars(
+                    select(IncidentORM).where(
+                        IncidentORM.condition_key
+                        == "concurrent-test-service:elevated_error_rate",
+                        IncidentORM.status.in_(
+                            [
+                                IncidentStatus.DETECTED.value,
+                                IncidentStatus.INVESTIGATING.value,
+                            ]
+                        ),
+                    )
+                ).all()
+
+                assert len(active_incidents) == 1
+        finally:
+            database.engine.dispose()

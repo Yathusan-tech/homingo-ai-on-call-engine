@@ -1,3 +1,4 @@
+
 """Monitoring orchestration service with non-duplicate incident detection."""
 
 from __future__ import annotations
@@ -86,8 +87,10 @@ class MonitoringService:
         """Updates synthetic telemetry for a controlled test service and evaluates rules."""
         snapshot = self.collector.upsert_service_state(update)
         created_ids: list[str] = []
+
         if evaluate_rules:
             created_ids = self._evaluate_snapshots(session, [snapshot])
+
         return snapshot, created_ids
 
     def _evaluate_snapshots(
@@ -100,17 +103,18 @@ class MonitoringService:
 
         for snapshot in snapshots:
             conditions = evaluate_service_telemetry(snapshot, self.rules)
+
             for condition in conditions:
                 existing_active = IncidentService.find_active_incident_by_condition(
                     session=session,
                     condition_key=condition.condition_key,
                 )
+
                 if existing_active is not None:
-                    # Active incident already exists for this exact service + rule condition;
-                    # skip creation to prevent duplicate incidents on subsequent monitoring cycles.
+                    # An active incident already exists for this condition.
                     continue
 
-                created = IncidentService.create_incident(
+                created = IncidentService.create_incident_if_condition_absent(
                     session=session,
                     payload=IncidentCreate(
                         service=condition.service,
@@ -123,6 +127,9 @@ class MonitoringService:
                     ),
                     condition_key=condition.condition_key,
                 )
-                newly_created_ids.append(created.incident_id)
+
+                # Another concurrent request may have inserted the incident first.
+                if created is not None:
+                    newly_created_ids.append(created.incident_id)
 
         return newly_created_ids
