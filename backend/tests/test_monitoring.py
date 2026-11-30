@@ -8,6 +8,8 @@ from threading import Barrier
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from backend.app.database import DatabaseManager
 from backend.app.models.incident import (
@@ -376,3 +378,69 @@ class TestMonitoringAndDetection:
             "order-worker",
         }
         assert all(snapshot.is_synthetic for snapshot in final_snapshots)
+
+    def test_services_endpoint_returns_500_when_incident_count_read_fails(
+        self,
+        test_client: TestClient,
+        monkeypatch,
+    ) -> None:
+        def fail_execute(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+            raise SQLAlchemyError("simulated active incident count read failure")
+
+        monkeypatch.setattr(Session, "execute", fail_execute)
+
+        response = test_client.get("/api/v1/monitoring/services")
+
+        assert response.status_code == 500
+        assert "count active incidents" in response.json()["detail"].lower()
+
+    def test_metrics_endpoint_returns_500_when_active_incident_read_fails(
+        self,
+        test_client: TestClient,
+        monkeypatch,
+    ) -> None:
+        setup_response = test_client.post(
+            "/api/v1/monitoring/simulate?evaluate_rules=false",
+            json={
+                "service": "payment-api",
+                "health_status": "degraded",
+                "error_rate": 0.35,
+                "response_time_ms": 2400.0,
+                "recent_logs": ["[SYNTHETIC] Database read failure regression test"],
+            },
+        )
+        assert setup_response.status_code == 200
+
+        def fail_scalars(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+            raise SQLAlchemyError("simulated active incident lookup failure")
+
+        monkeypatch.setattr(Session, "scalars", fail_scalars)
+
+        response = test_client.get("/api/v1/monitoring/metrics")
+
+        assert response.status_code == 500
+        assert "find active incident" in response.json()["detail"].lower()
+
+    def test_simulate_endpoint_returns_500_when_incident_detection_read_fails(
+        self,
+        test_client: TestClient,
+        monkeypatch,
+    ) -> None:
+        def fail_scalars(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+            raise SQLAlchemyError("simulated incident detection read failure")
+
+        monkeypatch.setattr(Session, "scalars", fail_scalars)
+
+        response = test_client.post(
+            "/api/v1/monitoring/simulate",
+            json={
+                "service": "payment-api",
+                "health_status": "degraded",
+                "error_rate": 0.35,
+                "response_time_ms": 2400.0,
+                "recent_logs": ["[SYNTHETIC] Simulated database read failure"],
+            },
+        )
+
+        assert response.status_code == 500
+        assert "find active incident" in response.json()["detail"].lower()

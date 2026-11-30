@@ -1,3 +1,4 @@
+
 """Tests for incident CRUD endpoints, SQLite persistence, and AI bridge readiness."""
 
 from __future__ import annotations
@@ -5,6 +6,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from backend.app.config import BackendConfig
 from backend.app.main import create_app
@@ -192,10 +195,7 @@ class TestIncidentEndpoints:
         test_client: TestClient,
         monkeypatch,
     ) -> None:
-        from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-        from sqlalchemy.orm import Session
-
-        orig_commit = Session.commit
+        from sqlalchemy.exc import IntegrityError
 
         def fail_integrity(self):  # type: ignore[no-untyped-def]
             raise IntegrityError("INSERT", {}, Exception("UNIQUE constraint failed"))
@@ -216,4 +216,69 @@ class TestIncidentEndpoints:
             json=sample_incident_payload(incident_id="INC-ERR-1"),
         )
         assert err_resp.status_code == 500
-        monkeypatch.setattr(Session, "commit", orig_commit)
+
+    def test_list_incidents_returns_500_when_database_read_fails(
+        self,
+        test_client: TestClient,
+        monkeypatch,
+    ) -> None:
+        def fail_scalars(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+            raise SQLAlchemyError("simulated incident list read failure")
+
+        monkeypatch.setattr(Session, "scalars", fail_scalars)
+
+        response = test_client.get("/api/v1/incidents")
+
+        assert response.status_code == 500
+        assert "retrieve incidents" in response.json()["detail"].lower()
+
+    def test_get_incident_returns_500_when_database_read_fails(
+        self,
+        test_client: TestClient,
+        monkeypatch,
+    ) -> None:
+        def fail_get(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+            raise SQLAlchemyError("simulated incident read failure")
+
+        monkeypatch.setattr(Session, "get", fail_get)
+
+        response = test_client.get("/api/v1/incidents/INC-READ-ERROR")
+
+        assert response.status_code == 500
+        assert "retrieve incident" in response.json()["detail"].lower()
+
+    def test_create_incident_returns_500_when_existing_incident_check_fails(
+        self,
+        test_client: TestClient,
+        monkeypatch,
+    ) -> None:
+        def fail_get(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+            raise SQLAlchemyError("simulated existing incident check failure")
+
+        monkeypatch.setattr(Session, "get", fail_get)
+
+        response = test_client.post(
+            "/api/v1/incidents",
+            json=sample_incident_payload(incident_id="INC-CREATE-READ-ERROR"),
+        )
+
+        assert response.status_code == 500
+        assert "check existing incident" in response.json()["detail"].lower()
+
+    def test_update_incident_returns_500_when_initial_database_read_fails(
+        self,
+        test_client: TestClient,
+        monkeypatch,
+    ) -> None:
+        def fail_get(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+            raise SQLAlchemyError("simulated incident status read failure")
+
+        monkeypatch.setattr(Session, "get", fail_get)
+
+        response = test_client.patch(
+            "/api/v1/incidents/INC-UPDATE-READ-ERROR/status",
+            json={"status": "investigating"},
+        )
+
+        assert response.status_code == 500
+        assert "retrieve incident before updating" in response.json()["detail"].lower()

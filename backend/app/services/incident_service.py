@@ -54,7 +54,14 @@ class IncidentService:
         """Creates and persists a new incident record."""
         incident_id = payload.incident_id or generate_incident_id()
 
-        existing = session.get(IncidentORM, incident_id)
+        try:
+            existing = session.get(IncidentORM, incident_id)
+        except SQLAlchemyError as exc:
+            session.rollback()
+            raise IncidentPersistenceError(
+                "Failed to check existing incident in SQLite."
+            ) from exc
+
         if existing is not None:
             raise DuplicateIncidentError(
                 f"Incident '{incident_id}' already exists."
@@ -180,7 +187,14 @@ class IncidentService:
         if severity:
             stmt = stmt.where(IncidentORM.severity == severity.value)
 
-        rows = session.scalars(stmt).all()
+        try:
+            rows = session.scalars(stmt).all()
+        except SQLAlchemyError as exc:
+            session.rollback()
+            raise IncidentPersistenceError(
+                "Failed to retrieve incidents from SQLite."
+            ) from exc
+
         return [IncidentResponse.from_orm_record(row) for row in rows]
 
     @staticmethod
@@ -194,7 +208,14 @@ class IncidentService:
         except ValueError as exc:
             raise InvalidIncidentIdError(str(exc)) from exc
 
-        record = session.get(IncidentORM, cleaned_id)
+        try:
+            record = session.get(IncidentORM, cleaned_id)
+        except SQLAlchemyError as exc:
+            session.rollback()
+            raise IncidentPersistenceError(
+                "Failed to retrieve incident from SQLite."
+            ) from exc
+
         if record is None:
             raise IncidentNotFoundError(
                 f"Incident '{cleaned_id}' was not found."
@@ -214,7 +235,14 @@ class IncidentService:
         except ValueError as exc:
             raise InvalidIncidentIdError(str(exc)) from exc
 
-        record = session.get(IncidentORM, cleaned_id)
+        try:
+            record = session.get(IncidentORM, cleaned_id)
+        except SQLAlchemyError as exc:
+            session.rollback()
+            raise IncidentPersistenceError(
+                "Failed to retrieve incident before updating its status."
+            ) from exc
+
         if record is None:
             raise IncidentNotFoundError(
                 f"Incident '{cleaned_id}' was not found."
@@ -248,7 +276,13 @@ class IncidentService:
             .limit(1)
         )
 
-        return session.scalars(stmt).first()
+        try:
+            return session.scalars(stmt).first()
+        except SQLAlchemyError as exc:
+            session.rollback()
+            raise IncidentPersistenceError(
+                "Failed to find active incident in SQLite."
+            ) from exc
 
     @staticmethod
     def count_active_incidents_by_service(
@@ -264,7 +298,15 @@ class IncidentService:
             .group_by(IncidentORM.service)
         )
 
+        try:
+            rows = session.execute(stmt).all()
+        except SQLAlchemyError as exc:
+            session.rollback()
+            raise IncidentPersistenceError(
+                "Failed to count active incidents in SQLite."
+            ) from exc
+
         return {
             service_name: int(count)
-            for service_name, count in session.execute(stmt).all()
+            for service_name, count in rows
         }

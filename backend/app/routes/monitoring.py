@@ -1,8 +1,9 @@
+
 """Monitoring and synthetic telemetry API routes (`/api/v1/monitoring`)."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -13,6 +14,7 @@ from ..monitoring.metrics import (
     ServiceTelemetrySnapshot,
     SyntheticTelemetryUpdate,
 )
+from ..services.incident_service import IncidentPersistenceError
 from ..services.monitoring_service import MonitoringService
 
 router = APIRouter(prefix="/api/v1/monitoring", tags=["Monitoring"])
@@ -24,6 +26,14 @@ class SimulationUpdateResponse(BaseModel):
     is_synthetic: bool = True
     snapshot: ServiceTelemetrySnapshot
     newly_detected_incidents: list[str]
+
+
+def _handle_incident_persistence_error(exc: IncidentPersistenceError) -> None:
+    """Convert incident database errors into a safe HTTP 500 response."""
+    raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail=str(exc),
+    ) from exc
 
 
 @router.get(
@@ -44,7 +54,13 @@ def get_monitoring_metrics(
     When `evaluate_rules=true` (the default), active threshold breaches create incident
     records while suppressing duplicate incidents for already-active conditions.
     """
-    return monitoring_service.collect_and_evaluate(session=db, evaluate_rules=evaluate_rules)
+    try:
+        return monitoring_service.collect_and_evaluate(
+            session=db,
+            evaluate_rules=evaluate_rules,
+        )
+    except IncidentPersistenceError as exc:
+        _handle_incident_persistence_error(exc)
 
 
 @router.get(
@@ -57,7 +73,10 @@ def get_monitored_services(
     monitoring_service: MonitoringService = Depends(get_monitoring_service),
 ) -> MonitoringServicesResponse:
     """Returns health status and active incident counts for all controlled test services."""
-    return monitoring_service.get_services_status(session=db)
+    try:
+        return monitoring_service.get_services_status(session=db)
+    except IncidentPersistenceError as exc:
+        _handle_incident_persistence_error(exc)
 
 
 @router.post(
@@ -75,11 +94,15 @@ def simulate_service_telemetry(
     monitoring_service: MonitoringService = Depends(get_monitoring_service),
 ) -> SimulationUpdateResponse:
     """Updates synthetic telemetry for a controlled test service to simulate incidents locally."""
-    snapshot, created_ids = monitoring_service.update_synthetic_service(
-        session=db,
-        update=payload,
-        evaluate_rules=evaluate_rules,
-    )
+    try:
+        snapshot, created_ids = monitoring_service.update_synthetic_service(
+            session=db,
+            update=payload,
+            evaluate_rules=evaluate_rules,
+        )
+    except IncidentPersistenceError as exc:
+        _handle_incident_persistence_error(exc)
+
     return SimulationUpdateResponse(
         is_synthetic=True,
         snapshot=snapshot,
