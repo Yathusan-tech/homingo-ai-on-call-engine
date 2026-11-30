@@ -1,3 +1,4 @@
+
 """Synthetic telemetry collection and configurable incident detection rules.
 
 All telemetry in this module is locally generated synthetic data representing a
@@ -8,6 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from enum import Enum
+from threading import Lock
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -220,15 +222,16 @@ def evaluate_service_telemetry(
 
 
 class SyntheticMonitoringCollector:
-    """In-memory state store simulating telemetry for controlled test services."""
+    """Thread-safe in-memory state store for controlled synthetic telemetry."""
 
     def __init__(self) -> None:
+        self._lock = Lock()
         self._services: dict[str, SyntheticTelemetryUpdate] = {}
         self.reset_defaults()
 
     def reset_defaults(self) -> None:
-        """Initializes controlled baseline synthetic services."""
-        self._services = {
+        """Initializes controlled baseline synthetic services safely."""
+        defaults = {
             "auth-service": SyntheticTelemetryUpdate(
                 service="auth-service",
                 health_status=ServiceHealthStatus.HEALTHY,
@@ -266,23 +269,35 @@ class SyntheticMonitoringCollector:
             ),
         }
 
-    def upsert_service_state(self, update: SyntheticTelemetryUpdate) -> ServiceTelemetrySnapshot:
-        """Updates or adds synthetic telemetry state for a controlled test service."""
+        with self._lock:
+            self._services = defaults
+
+    def upsert_service_state(
+        self, update: SyntheticTelemetryUpdate
+    ) -> ServiceTelemetrySnapshot:
+        """Updates synthetic telemetry safely for a controlled test service."""
         key = update.service.strip()
         normalized = update.model_copy(update={"service": key})
-        self._services[key] = normalized
-        return self._to_snapshot(normalized, datetime.now(timezone.utc))
+
+        with self._lock:
+            self._services[key] = normalized
+            return self._to_snapshot(normalized, datetime.now(timezone.utc))
 
     def collect_snapshots(self) -> list[ServiceTelemetrySnapshot]:
-        """Returns current telemetry snapshots for all monitored synthetic services."""
-        now = datetime.now(timezone.utc)
-        return [
-            self._to_snapshot(state, now)
-            for _, state in sorted(self._services.items(), key=lambda item: item[0])
-        ]
+        """Returns a consistent point-in-time set of synthetic snapshots."""
+        with self._lock:
+            now = datetime.now(timezone.utc)
+            return [
+                self._to_snapshot(state, now)
+                for _, state in sorted(
+                    self._services.items(), key=lambda item: item[0]
+                )
+            ]
 
     @staticmethod
-    def _to_snapshot(state: SyntheticTelemetryUpdate, timestamp: datetime) -> ServiceTelemetrySnapshot:
+    def _to_snapshot(
+        state: SyntheticTelemetryUpdate, timestamp: datetime
+    ) -> ServiceTelemetrySnapshot:
         return ServiceTelemetrySnapshot(
             service=state.service,
             health_status=state.health_status,

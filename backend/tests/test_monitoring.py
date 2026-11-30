@@ -16,6 +16,10 @@ from backend.app.models.incident import (
     IncidentSeverity,
     IncidentStatus,
 )
+from backend.app.monitoring.metrics import (
+    SyntheticMonitoringCollector,
+    SyntheticTelemetryUpdate,
+)
 from backend.app.services.incident_service import IncidentService
 
 
@@ -308,3 +312,67 @@ class TestMonitoringAndDetection:
                 assert len(active_incidents) == 1
         finally:
             database.engine.dispose()
+
+    def test_collector_handles_concurrent_updates_resets_and_snapshot_reads(
+        self,
+    ) -> None:
+        collector = SyntheticMonitoringCollector()
+        barrier = Barrier(4)
+
+        def update_service(service_name: str) -> None:
+            barrier.wait(timeout=10)
+
+            for iteration in range(200):
+                snapshot = collector.upsert_service_state(
+                    SyntheticTelemetryUpdate(
+                        service=service_name,
+                        error_rate=(iteration % 10) / 100,
+                        response_time_ms=100.0 + iteration,
+                        recent_logs=[f"[SYNTHETIC] Update {iteration}"],
+                    )
+                )
+
+                assert snapshot.service == service_name
+                assert snapshot.is_synthetic is True
+
+        def read_snapshots() -> None:
+            barrier.wait(timeout=10)
+
+            for _ in range(200):
+                snapshots = collector.collect_snapshots()
+                service_names = [snapshot.service for snapshot in snapshots]
+
+                assert service_names == sorted(service_names)
+                assert len(service_names) == len(set(service_names))
+
+                for snapshot in snapshots:
+                    assert snapshot.is_synthetic is True
+                    assert isinstance(snapshot.recent_logs, list)
+
+        def reset_collector() -> None:
+            barrier.wait(timeout=10)
+
+            for _ in range(50):
+                collector.reset_defaults()
+
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            futures = [
+                executor.submit(update_service, "concurrent-service-a"),
+                executor.submit(update_service, "concurrent-service-b"),
+                executor.submit(read_snapshots),
+                executor.submit(reset_collector),
+            ]
+
+            for future in futures:
+                future.result(timeout=30)
+
+        # Confirm reset still restores the original baseline services.
+        collector.reset_defaults()
+        final_snapshots = collector.collect_snapshots()
+
+        assert {snapshot.service for snapshot in final_snapshots} == {
+            "auth-service",
+            "payment-api",
+            "order-worker",
+        }
+        assert all(snapshot.is_synthetic for snapshot in final_snapshots)
