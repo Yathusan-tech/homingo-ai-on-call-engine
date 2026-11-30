@@ -1,3 +1,4 @@
+
 """Incident management, AI investigation, and Human Review REST API routes (`/api/v1/incidents`)."""
 
 from __future__ import annotations
@@ -68,12 +69,18 @@ def list_incidents(
     db: Session = Depends(get_db),
 ) -> list[IncidentResponse]:
     """Returns recorded incidents ordered newest-first, with optional filtering."""
-    return IncidentService.list_incidents(
-        session=db,
-        service=service,
-        status=incident_status,
-        severity=severity,
-    )
+    try:
+        return IncidentService.list_incidents(
+            session=db,
+            service=service,
+            status=incident_status,
+            severity=severity,
+        )
+    except IncidentPersistenceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(exc),
+        ) from exc
 
 
 @router.get(
@@ -96,6 +103,11 @@ def get_incident(
     except IncidentNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except IncidentPersistenceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(exc),
         ) from exc
 
@@ -215,7 +227,7 @@ async def investigate_incident_endpoint(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=str(exc),
         ) from exc
-    except InvestigationPersistenceError as exc:
+    except (IncidentPersistenceError, InvestigationPersistenceError) as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(exc),
@@ -248,7 +260,7 @@ def get_incident_investigation(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
         ) from exc
-    except InvestigationPersistenceError as exc:
+    except (IncidentPersistenceError, InvestigationPersistenceError) as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(exc),
@@ -288,7 +300,11 @@ def create_human_review(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
         ) from exc
-    except (InvestigationPersistenceError, ReviewPersistenceError) as exc:
+    except (
+        IncidentPersistenceError,
+        InvestigationPersistenceError,
+        ReviewPersistenceError,
+    ) as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(exc),
@@ -321,7 +337,11 @@ def list_human_reviews(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
         ) from exc
-    except (InvestigationPersistenceError, ReviewPersistenceError) as exc:
+    except (
+        IncidentPersistenceError,
+        InvestigationPersistenceError,
+        ReviewPersistenceError,
+    ) as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(exc),
@@ -356,7 +376,11 @@ def get_human_review(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
         ) from exc
-    except (InvestigationPersistenceError, ReviewPersistenceError) as exc:
+    except (
+        IncidentPersistenceError,
+        InvestigationPersistenceError,
+        ReviewPersistenceError,
+    ) as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(exc),
