@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { EChartsOption } from 'echarts';
 import {
   AlertCircle,
   BrainCircuit,
@@ -7,6 +8,9 @@ import {
   RefreshCw,
   ShieldAlert,
 } from 'lucide-react';
+import { AnimatedContent } from './MotionPrimitives';
+import { EChart } from './EChart';
+import { useTheme } from '../context/ThemeContext';
 import { apiClient } from '../services/api';
 import type {
   HealthResponse,
@@ -148,8 +152,49 @@ export function InvestigationSection({
     }
   }
 
+  const { theme } = useTheme();
+  const confidenceGaugeOption = useMemo<EChartsOption>(() => {
+    const scorePct = report ? Math.round(report.confidence.score * 100) : 0;
+    const isDark = theme === 'dark';
+    return {
+      series: [
+        {
+          type: 'gauge',
+          startAngle: 180,
+          endAngle: 0,
+          min: 0,
+          max: 100,
+          radius: '100%',
+          center: ['50%', '75%'],
+          progress: { show: true, width: 10, itemStyle: { color: '#898B64' } },
+          axisLine: {
+            lineStyle: {
+              width: 10,
+              color: [[1, isDark ? '#3D352E' : '#E5E2DA']],
+            },
+          },
+          pointer: { show: false },
+          axisTick: { show: false },
+          splitLine: { show: false },
+          axisLabel: { show: false },
+          detail: {
+            valueAnimation: true,
+            offsetCenter: [0, '-15%'],
+            fontSize: 20,
+            fontWeight: 600,
+            fontFamily: 'Source Code Pro, monospace',
+            color: isDark ? '#F0EDE5' : '#302923',
+            formatter: '{value}%',
+          },
+          data: [{ value: scorePct }],
+        },
+      ],
+    };
+  }, [report, theme]);
+
   return (
-    <div data-testid="investigation-section" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <AnimatedContent>
+    <div data-testid="investigation-section" className="space-y-5">
       <div className="card">
         <div className="card-header">
           <div>
@@ -163,8 +208,19 @@ export function InvestigationSection({
             <span className="badge badge-synthetic">
               AI Engine Module: {health?.ai_engine_ready ? 'Ready' : 'Unknown'}
             </span>
-            <span className="badge badge-health-healthy">
-              API Endpoint: {apiClient.aiInvestigationEndpointSupported ? 'Connected' : 'Pending'}
+            <span
+              className={`badge ${
+                backendReachable && apiClient.aiInvestigationEndpointSupported
+                  ? 'badge-health-healthy'
+                  : 'badge-health-unavailable'
+              }`}
+            >
+              API Endpoint:{' '}
+              {!backendReachable
+                ? 'Offline'
+                : apiClient.aiInvestigationEndpointSupported
+                  ? 'Connected'
+                  : 'Pending'}
             </span>
           </div>
         </div>
@@ -464,8 +520,19 @@ export function InvestigationSection({
               ))}
             </div>
           </div>
+          <div className="mt-4 p-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low/50 dark:bg-dark-surface-container-low/50">
+            <div className="text-[11px] font-mono uppercase tracking-wider text-light-on-surface-variant dark:text-dark-on-surface-variant mb-1">
+              Confidence Calibration
+            </div>
+            <EChart
+              option={confidenceGaugeOption}
+              height={130}
+              ariaLabel="AI Investigation confidence gauge"
+            />
+          </div>
         </div>
       ) : null}
     </div>
+    </AnimatedContent>
   );
 }

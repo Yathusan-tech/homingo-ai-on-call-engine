@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Filter, Plus, RefreshCw } from 'lucide-react';
+import { AnimatedContent } from './MotionPrimitives';
 import { apiClient } from '../services/api';
 import type {
   Incident,
@@ -147,7 +148,8 @@ export function IncidentsSection({
   }
 
   return (
-    <div data-testid="incidents-section" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <AnimatedContent>
+    <div data-testid="incidents-section" className="space-y-5">
       <div className="card">
         <div className="card-header">
           <div>
@@ -481,5 +483,6 @@ export function IncidentsSection({
         </div>
       )}
     </div>
+    </AnimatedContent>
   );
 }

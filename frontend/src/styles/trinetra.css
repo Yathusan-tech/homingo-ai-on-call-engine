@@ -1,0 +1,209 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Source Code Pro", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --color-espresso: #302923;
+  --color-muted-olive: #898B64;
+  --color-porcelain: #F0EDE5;
+
+  /* Light Mode Tokens */
+  --color-light-primary: #5F613D;
+  --color-light-primary-text: #474928;
+  --color-light-on-primary: #FEFCF8;
+  --color-light-primary-container: #E4E5B8;
+  --color-light-on-primary-container: #1B1D02;
+  --color-light-secondary: #302923;
+  --color-light-on-secondary: #F0EDE5;
+  --color-light-surface: #F0EDE5;
+  --color-light-surface-dim: #E5E2DA;
+  --color-light-surface-container-lowest: #FEFCF8;
+  --color-light-surface-container-low: #F4F0E8;
+  --color-light-surface-container: #FFFFFF;
+  --color-light-surface-container-high: #E5E2DA;
+  --color-light-surface-container-highest: #D1C4BB;
+  --color-light-on-surface: #302923;
+  --color-light-on-surface-variant: #5F5E58;
+  --color-light-outline: #92918A;
+  --color-light-outline-variant: #C9C6BF;
+  --color-light-critical: #AE3025;
+  --color-light-critical-text: #8C1710;
+  --color-light-on-critical: #FFFFFF;
+  --color-light-critical-container: #FFDAD5;
+  --color-light-on-critical-container: #690002;
+  --color-light-warning: #9B4500;
+  --color-light-on-warning: #FFFFFF;
+  --color-light-warning-container: #FFDBCA;
+  --color-light-on-warning-container: #532200;
+  --color-light-healthy: #296B3C;
+  --color-light-on-healthy: #FFFFFF;
+  --color-light-healthy-container: #C4FFCB;
+  --color-light-on-healthy-container: #003917;
+
+  /* Dark Mode Tokens */
+  --color-dark-primary: #898B64;
+  --color-dark-primary-text: #ACAE84;
+  --color-dark-on-primary: #1B1D02;
+  --color-dark-primary-container: #303213;
+  --color-dark-on-primary-container: #E4E5B8;
+  --color-dark-secondary: #B5A9A1;
+  --color-dark-on-secondary: #211A15;
+  --color-dark-surface: #1D1B1B;
+  --color-dark-surface-dim: #161413;
+  --color-dark-surface-container-lowest: #1A1715;
+  --color-dark-surface-container-low: #211A15;
+  --color-dark-surface-container: #28221D;
+  --color-dark-surface-container-high: #302923;
+  --color-dark-surface-container-highest: #3D352E;
+  --color-dark-on-surface: #F0EDE5;
+  --color-dark-on-surface-variant: #B5A9A1;
+  --color-dark-outline: #665D55;
+  --color-dark-outline-variant: #3D352E;
+  --color-dark-critical: #F26151;
+  --color-dark-critical-text: #FF8A7A;
+  --color-dark-on-critical: #410001;
+  --color-dark-critical-container: #410001;
+  --color-dark-on-critical-container: #FFDAD5;
+  --color-dark-warning: #DF732D;
+  --color-dark-on-warning: #331200;
+  --color-dark-warning-container: #331200;
+  --color-dark-on-warning-container: #FFDBCA;
+  --color-dark-healthy: #5D9F6B;
+  --color-dark-on-healthy: #00210B;
+  --color-dark-healthy-container: #00210B;
+  --color-dark-on-healthy-container: #C4FFCB;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-muted-olive);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container p-4;
+  }
+
+  .card-header {
+    @apply flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-light-outline-variant dark:border-dark-outline-variant;
+  }
+
+  .card-title {
+    @apply text-sm font-semibold text-light-on-surface dark:text-dark-on-surface;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high disabled:opacity-50 disabled:cursor-not-allowed transition-colors;
+  }
+
+  .btn-primary {
+    @apply border-light-primary/40 bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary hover:opacity-90;
+  }
+
+  .btn-danger {
+    @apply border-light-critical/40 bg-light-critical text-light-on-critical dark:bg-dark-critical dark:text-dark-on-critical hover:opacity-90;
+  }
+
+  .btn-sm {
+    @apply px-2.5 py-1 text-[11px];
+  }
+
+  .badge {
+    @apply inline-flex items-center px-2 py-0.5 rounded text-[11px] font-mono font-medium uppercase tracking-wider border;
+  }
+
+  .badge-status {
+    @apply bg-light-surface-container-low text-light-on-surface border-light-outline-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface dark:border-dark-outline-variant;
+  }
+
+  .badge-synthetic {
+    @apply bg-light-primary-container text-light-on-primary-container border-light-primary/30 dark:bg-dark-primary-container dark:text-dark-on-primary-container dark:border-dark-primary/30;
+  }
+
+  .badge-health-healthy {
+    @apply bg-light-healthy-container text-light-on-healthy-container border-light-healthy/30 dark:bg-dark-healthy-container dark:text-dark-on-healthy-container dark:border-dark-healthy/30;
+  }
+
+  .badge-health-degraded {
+    @apply bg-light-warning-container text-light-on-warning-container border-light-warning/30 dark:bg-dark-warning-container dark:text-dark-on-warning-container dark:border-dark-warning/30;
+  }
+
+  .badge-health-unavailable {
+    @apply bg-light-critical-container text-light-on-critical-container border-light-critical/30 dark:bg-dark-critical-container dark:text-dark-on-critical-container dark:border-dark-critical/30;
+  }
+
+  .alert-banner {
+    @apply flex items-center justify-between gap-3 px-4 py-3 rounded border text-xs;
+  }
+
+  .alert-banner.error {
+    @apply bg-light-critical-container/60 text-light-on-critical-container border-light-critical/40 dark:bg-dark-critical-container/60 dark:text-dark-on-critical-container dark:border-dark-critical/40;
+  }
+
+  .alert-banner.info {
+    @apply bg-light-primary-container/50 text-light-on-primary-container border-light-primary/40 dark:bg-dark-primary-container/50 dark:text-dark-on-primary-container dark:border-dark-primary/40;
+  }
+
+  .alert-banner.warning {
+    @apply bg-light-warning-container/60 text-light-on-warning-container border-light-warning/40 dark:bg-dark-warning-container/60 dark:text-dark-on-warning-container dark:border-dark-warning/40;
+  }
+
+  .form-input,
+  .form-select,
+  .form-textarea {
+    @apply w-full px-3 py-1.5 text-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant/60 dark:placeholder:text-dark-on-surface-variant/60;
+  }
+
+  .data-table {
+    @apply w-full text-left border-collapse text-xs;
+  }
+
+  .data-table th {
+    @apply py-2 px-3 font-medium uppercase tracking-wider text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant;
+  }
+
+  .data-table td {
+    @apply py-2.5 px-3 border-b border-light-outline-variant/60 dark:border-dark-outline-variant/60 align-top;
+  }
+
+  .data-table tbody tr:hover {
+    @apply bg-light-surface-container-low/60 dark:bg-dark-surface-container-low/60;
+  }
+
+  .empty-state {
+    @apply py-8 text-center text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant;
+  }
+
+  .code-block {
+    @apply font-mono text-[11px] p-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest overflow-x-auto;
+  }
+
+  .mono {
+    @apply font-mono tabular-nums;
+  }
+}

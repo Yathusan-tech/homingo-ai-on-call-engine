@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
+import type { EChartsOption } from 'echarts';
 import { BarChart3, Sliders } from 'lucide-react';
 import { apiClient } from '../services/api';
 import type {
@@ -7,6 +8,8 @@ import type {
   ServiceStatusSummary,
 } from '../types/api';
 import { ServiceHealthBadge, formatTimestamp } from './StatusBadges';
+import { EChart } from './EChart';
+import { useTheme } from '../context/ThemeContext';
 
 interface MonitoringSectionProps {
   metricsData: MonitoringMetricsResponse | null;
@@ -35,11 +38,108 @@ export function MonitoringSection({
   );
   const [simSubmitting, setSimSubmitting] = useState(false);
 
+  const { theme } = useTheme();
   const snapshots = metricsData?.services ?? [];
   const maxLatency = Math.max(
     3500,
     ...snapshots.map((s) => s.response_time_ms),
   );
+
+  const latencyChartOption = useMemo<EChartsOption>(() => {
+    const isDark = theme === 'dark';
+    const textColor = isDark ? '#B5A9A1' : '#5F5E58';
+    const gridColor = isDark ? '#3D352E' : '#C9C6BF';
+    return {
+      tooltip: { trigger: 'axis' },
+      legend: {
+        data: ['Latency (ms)', 'Error Rate (%)'],
+        textStyle: { color: textColor, fontSize: 11 },
+        bottom: 0,
+      },
+      grid: { left: 48, right: 48, top: 16, bottom: 36 },
+      xAxis: {
+        type: 'category',
+        data: snapshots.map((s) => s.service),
+        axisLabel: { color: textColor, fontSize: 11 },
+        axisLine: { lineStyle: { color: gridColor } },
+      },
+      yAxis: [
+        {
+          type: 'value',
+          name: 'ms',
+          nameTextStyle: { color: textColor, fontSize: 10 },
+          axisLabel: { color: textColor, fontSize: 11 },
+          splitLine: { lineStyle: { color: gridColor, type: 'dashed' } },
+        },
+        {
+          type: 'value',
+          name: '%',
+          max: 100,
+          nameTextStyle: { color: textColor, fontSize: 10 },
+          axisLabel: { color: textColor, fontSize: 11 },
+          splitLine: { show: false },
+        },
+      ],
+      series: [
+        {
+          name: 'Latency (ms)',
+          type: 'bar',
+          barWidth: '32%',
+          data: snapshots.map((s) => s.response_time_ms),
+          itemStyle: { color: '#898B64', borderRadius: [2, 2, 0, 0] },
+        },
+        {
+          name: 'Error Rate (%)',
+          type: 'line',
+          yAxisIndex: 1,
+          smooth: true,
+          data: snapshots.map((s) => Number((s.error_rate * 100).toFixed(1))),
+          itemStyle: { color: isDark ? '#F26151' : '#AE3025' },
+        },
+      ],
+    };
+  }, [snapshots, theme]);
+
+  const resourceChartOption = useMemo<EChartsOption>(() => {
+    const isDark = theme === 'dark';
+    const textColor = isDark ? '#B5A9A1' : '#5F5E58';
+    const gridColor = isDark ? '#3D352E' : '#C9C6BF';
+    return {
+      tooltip: { trigger: 'axis' },
+      legend: {
+        data: ['CPU (%)', 'Memory (%)'],
+        textStyle: { color: textColor, fontSize: 11 },
+        bottom: 0,
+      },
+      grid: { left: 42, right: 16, top: 16, bottom: 36 },
+      xAxis: {
+        type: 'category',
+        data: snapshots.map((s) => s.service),
+        axisLabel: { color: textColor, fontSize: 11 },
+        axisLine: { lineStyle: { color: gridColor } },
+      },
+      yAxis: {
+        type: 'value',
+        max: 100,
+        axisLabel: { color: textColor, fontSize: 11, formatter: '{value}%' },
+        splitLine: { lineStyle: { color: gridColor, type: 'dashed' } },
+      },
+      series: [
+        {
+          name: 'CPU (%)',
+          type: 'bar',
+          data: snapshots.map((s) => s.cpu_usage_percent),
+          itemStyle: { color: isDark ? '#DF732D' : '#9B4500', borderRadius: [2, 2, 0, 0] },
+        },
+        {
+          name: 'Memory (%)',
+          type: 'bar',
+          data: snapshots.map((s) => s.memory_usage_percent),
+          itemStyle: { color: isDark ? '#5D9F6B' : '#296B3C', borderRadius: [2, 2, 0, 0] },
+        },
+      ],
+    };
+  }, [snapshots, theme]);
 
   async function handleSimulateSubmit(e: FormEvent) {
     e.preventDefault();
@@ -93,7 +193,37 @@ export function MonitoringSection({
   }
 
   return (
-    <div data-testid="monitoring-section" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div data-testid="monitoring-section" className="space-y-6">
+      {snapshots.length > 0 && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="card">
+            <div className="card-header">
+              <span className="card-title">Response Latency & Error Rate</span>
+              <span className="text-[11px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Live Snapshot
+              </span>
+            </div>
+            <EChart
+              option={latencyChartOption}
+              height={210}
+              ariaLabel="Service response latency and error rate chart"
+            />
+          </div>
+          <div className="card">
+            <div className="card-header">
+              <span className="card-title">CPU & Memory Utilization</span>
+              <span className="text-[11px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Live Snapshot
+              </span>
+            </div>
+            <EChart
+              option={resourceChartOption}
+              height={210}
+              ariaLabel="Service CPU and memory utilization chart"
+            />
+          </div>
+        </div>
+      )}
       <div className="alert-banner info">
         <div className="alert-banner-body">
           <BarChart3 size={18} style={{ marginTop: '2px', flexShrink: 0 }} />
