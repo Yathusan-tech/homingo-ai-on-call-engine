@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatedContent } from './MotionPrimitives';
 import {
   AlertCircle,
   BrainCircuit,
@@ -293,9 +294,10 @@ export function HumanReviewSection({
   }
 
   return (
+    <AnimatedContent>
     <div
       data-testid="human-review-section"
-      style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}
+      className="space-y-5"
     >
       {/* Header + Advisory Safety Notice */}
       <div className="card">
@@ -325,7 +327,7 @@ export function HumanReviewSection({
               <strong>Advisory Decision Audit Only — No Automatic Remediation</strong>
               <p style={{ margin: '4px 0 0', fontSize: '13px' }}>
                 Approving or rejecting a recommendation records an immutable human decision in
-                SQLite for auditability and team handoff. Homingo <strong>never</strong> executes
+                SQLite for auditability and team handoff. TrinetraAI <strong>never</strong> executes
                 shell commands, restarts services, modifies infrastructure, or alters the original
                 AI recommendation text.
               </p>
@@ -884,5 +886,6 @@ export function HumanReviewSection({
         </div>
       </div>
     </div>
+    </AnimatedContent>
   );
 }

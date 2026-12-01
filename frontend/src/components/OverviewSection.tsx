@@ -1,4 +1,6 @@
-import { Activity, AlertOctagon, AlertTriangle, CheckCircle2, Server } from 'lucide-react';
+import { useMemo } from 'react';
+import type { EChartsOption } from 'echarts';
+import { Activity, AlertOctagon, CheckCircle2, Server } from 'lucide-react';
 import type {
   HealthResponse,
   Incident,
@@ -10,6 +12,9 @@ import {
   SeverityBadge,
   formatTimestamp,
 } from './StatusBadges';
+import { EChart } from './EChart';
+import { AnimatedContent, AnimatedList, CountUp } from './MotionPrimitives';
+import { useTheme } from '../context/ThemeContext';
 
 interface OverviewSectionProps {
   health: HealthResponse | null;
@@ -30,6 +35,7 @@ export function OverviewSection({
   onSelectIncident,
   onNavigateTab,
 }: OverviewSectionProps) {
+  const { theme } = useTheme();
   const activeIncidents = incidents.filter(
     (inc) => inc.status === 'detected' || inc.status === 'investigating',
   );
@@ -40,215 +46,232 @@ export function OverviewSection({
     (svc) => svc.health_status === 'healthy',
   ).length;
 
-  const overallStatusLabel = !backendReachable
-    ? 'Backend Unreachable'
-    : criticalActiveCount > 0
-      ? 'Critical Incident Active'
-      : activeIncidents.length > 0
-        ? 'Degraded — Active Incidents'
-        : health?.status === 'healthy'
-          ? 'All Systems Operational'
-          : 'Degraded';
+  const severityChartOption = useMemo<EChartsOption>(() => {
+    const counts = {
+      critical: incidents.filter((i) => i.severity === 'critical').length,
+      high: incidents.filter((i) => i.severity === 'high').length,
+      medium: incidents.filter((i) => i.severity === 'medium').length,
+      low: incidents.filter((i) => i.severity === 'low').length,
+    };
 
-  const recentIncidents = incidents.slice(0, 6);
+    const isDark = theme === 'dark';
+    const textColor = isDark ? '#B5A9A1' : '#5F5E58';
+    const gridColor = isDark ? '#3D352E' : '#C9C6BF';
+
+    return {
+      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+      grid: { left: 36, right: 16, top: 16, bottom: 28 },
+      xAxis: {
+        type: 'category',
+        data: ['Critical', 'High', 'Medium', 'Low'],
+        axisLabel: { color: textColor, fontSize: 11 },
+        axisLine: { lineStyle: { color: gridColor } },
+      },
+      yAxis: {
+        type: 'value',
+        minInterval: 1,
+        axisLabel: { color: textColor, fontSize: 11 },
+        splitLine: { lineStyle: { color: gridColor, type: 'dashed' } },
+      },
+      series: [
+        {
+          name: 'Incidents',
+          type: 'bar',
+          barWidth: '42%',
+          data: [
+            { value: counts.critical, itemStyle: { color: isDark ? '#F26151' : '#AE3025' } },
+            { value: counts.high, itemStyle: { color: isDark ? '#DF732D' : '#9B4500' } },
+            { value: counts.medium, itemStyle: { color: '#898B64' } },
+            { value: counts.low, itemStyle: { color: isDark ? '#665D55' : '#92918A' } },
+          ],
+          itemStyle: { borderRadius: [2, 2, 0, 0] },
+        },
+      ],
+    };
+  }, [incidents, theme]);
+
+  if (loading && !health && incidents.length === 0) {
+    return (
+      <div className="p-6 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        Loading operational overview…
+      </div>
+    );
+  }
 
   return (
-    <div data-testid="overview-section" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      <div className="kpi-grid">
-        <div className="card">
-          <div className="kpi-label">
-            <span>Overall System Health</span>
-            {backendReachable && activeIncidents.length === 0 ? (
-              <CheckCircle2 size={16} color="var(--status-healthy)" />
+    <AnimatedContent className="space-y-6">
+      {/* KPI Grid */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4" aria-label="Operational KPIs">
+        <div
+          className="p-4 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container"
+          data-testid="kpi-active-incidents"
+        >
+          <div className="flex items-center justify-between text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant mb-2">
+            <span className="font-medium uppercase tracking-wider">Active Incidents</span>
+            <Activity size={15} className="text-muted-olive" />
+          </div>
+          <div className="text-2xl font-semibold font-mono text-light-on-surface dark:text-dark-on-surface">
+            <CountUp value={activeIncidents.length} />
+          </div>
+          <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1">
+            {incidents.length} total recorded
+          </p>
+        </div>
+
+        <div
+          className="p-4 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container"
+          data-testid="kpi-critical-incidents"
+        >
+          <div className="flex items-center justify-between text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant mb-2">
+            <span className="font-medium uppercase tracking-wider">Critical Alerts</span>
+            <AlertOctagon size={15} className="text-light-critical dark:text-dark-critical" />
+          </div>
+          <div className="text-2xl font-semibold font-mono text-light-critical dark:text-dark-critical">
+            <CountUp value={criticalActiveCount} />
+          </div>
+          <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1">
+            Requires immediate triage
+          </p>
+        </div>
+
+        <div className="p-4 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container">
+          <div className="flex items-center justify-between text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant mb-2">
+            <span className="font-medium uppercase tracking-wider">Healthy Services</span>
+            <CheckCircle2 size={15} className="text-light-healthy dark:text-dark-healthy" />
+          </div>
+          <div className="text-2xl font-semibold font-mono text-light-on-surface dark:text-dark-on-surface">
+            <CountUp value={healthyServicesCount} />
+            <span className="text-sm font-normal text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              {' / '}
+              {services.length}
+            </span>
+          </div>
+          <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1">
+            {backendReachable ? 'Telemetry active' : 'Backend Unreachable'}
+          </p>
+        </div>
+
+        <div className="p-4 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container">
+          <div className="flex items-center justify-between text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant mb-2">
+            <span className="font-medium uppercase tracking-wider">AI Engine</span>
+            <Server size={15} className="text-muted-olive" />
+          </div>
+          <div className="text-lg font-semibold font-mono text-light-on-surface dark:text-dark-on-surface">
+            {health?.ai_engine_ready ? 'Ready' : 'Unavailable'}
+          </div>
+          <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1">
+            Mode: {health?.monitoring_mode ?? '—'}
+          </p>
+        </div>
+      </section>
+
+      {/* Main 12-col Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Recent Incidents */}
+        <section className="lg:col-span-7 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container flex flex-col">
+          <div className="px-4 py-3 border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between">
+            <h2 className="text-sm font-semibold">Recent Incidents</h2>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('incidents')}
+              className="text-xs font-medium text-light-primary-text dark:text-dark-primary-text hover:underline"
+            >
+              View all →
+            </button>
+          </div>
+          <div className="p-4 flex-1">
+            {incidents.length === 0 ? (
+              <p className="text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                No incidents recorded yet.
+              </p>
             ) : (
-              <AlertTriangle size={16} color="var(--sev-high)" />
+              <AnimatedList>
+                {incidents.slice(0, 6).map((inc) => (
+                  <button
+                    key={inc.incident_id}
+                    type="button"
+                    onClick={() => onSelectIncident(inc.incident_id)}
+                    className="w-full text-left p-3 rounded border border-light-outline-variant/70 dark:border-dark-outline-variant/70 hover:border-muted-olive bg-light-surface-container-low/50 dark:bg-dark-surface-container-low/50 transition-colors flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-xs font-semibold text-light-on-surface dark:text-dark-on-surface">
+                          {inc.incident_id}
+                        </span>
+                        <span className="text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          {inc.service}
+                        </span>
+                        <SeverityBadge severity={inc.severity} />
+                        <IncidentStatusBadge status={inc.status} />
+                      </div>
+                      <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1 truncate">
+                        {inc.description}
+                      </p>
+                    </div>
+                    <span className="font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
+                      {formatTimestamp(inc.timestamp)}
+                    </span>
+                  </button>
+                ))}
+              </AnimatedList>
             )}
           </div>
-          <div className="kpi-value" style={{ fontSize: '20px', marginTop: '12px' }}>
-            {loading && !health ? 'Checking…' : overallStatusLabel}
-          </div>
-          <div className="kpi-meta">
-            {health
-              ? `DB: ${health.database} · AI Engine: ${health.ai_engine_ready ? 'Ready' : 'Unavailable'}`
-              : 'Waiting for FastAPI /api/v1/health'}
-          </div>
-        </div>
+        </section>
 
-        <div className="card">
-          <div className="kpi-label">
-            <span>Active Incidents</span>
-            <Activity size={16} color="var(--accent-blue)" />
-          </div>
-          <div className="kpi-value" data-testid="kpi-active-incidents">
-            {backendReachable ? activeIncidents.length : '—'}
-          </div>
-          <div className="kpi-meta">
-            {backendReachable
-              ? `${incidents.length} total recorded in SQLite`
-              : 'Live data unavailable'}
-          </div>
-        </div>
+        {/* Severity Distribution + Monitored Services */}
+        <div className="lg:col-span-5 space-y-6">
+          <section className="rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container">
+            <div className="px-4 py-3 border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between">
+              <h2 className="text-sm font-semibold">Severity Distribution</h2>
+              <span className="text-[11px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Live SQLite
+              </span>
+            </div>
+            <div className="p-4">
+              <EChart
+                option={severityChartOption}
+                height={180}
+                ariaLabel="Incident severity distribution bar chart"
+              />
+            </div>
+          </section>
 
-        <div className="card">
-          <div className="kpi-label">
-            <span>Critical Active Incidents</span>
-            <AlertOctagon size={16} color="var(--sev-critical)" />
-          </div>
-          <div
-            className="kpi-value"
-            data-testid="kpi-critical-incidents"
-            style={{
-              color: criticalActiveCount > 0 ? 'var(--sev-critical)' : 'var(--text-primary)',
-            }}
-          >
-            {backendReachable ? criticalActiveCount : '—'}
-          </div>
-          <div className="kpi-meta">
-            {criticalActiveCount > 0
-              ? 'Immediate on-call attention required'
-              : 'No critical incidents active'}
-          </div>
-        </div>
-
-        <div className="card">
-          <div className="kpi-label">
-            <span>Monitored Services</span>
-            <Server size={16} color="var(--status-healthy)" />
-          </div>
-          <div className="kpi-value">
-            {backendReachable && services.length > 0
-              ? `${healthyServicesCount} / ${services.length}`
-              : '—'}
-          </div>
-          <div className="kpi-meta">
-            {backendReachable && services.length > 0
-              ? 'Healthy services (synthetic testbed)'
-              : 'No service telemetry available'}
-          </div>
+          <section className="rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container">
+            <div className="px-4 py-3 border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between">
+              <h2 className="text-sm font-semibold">Monitored Services</h2>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('monitoring')}
+                className="text-xs font-medium text-light-primary-text dark:text-dark-primary-text hover:underline"
+              >
+                Telemetry →
+              </button>
+            </div>
+            <div className="p-4 space-y-2">
+              {services.length === 0 ? (
+                <p className="text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  No monitored services reported.
+                </p>
+              ) : (
+                services.map((svc) => (
+                  <div
+                    key={svc.service}
+                    className="p-2.5 rounded border border-light-outline-variant/70 dark:border-dark-outline-variant/70 flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <div className="text-xs font-medium font-mono">{svc.service}</div>
+                      <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        {svc.active_incident_count} active incident(s)
+                      </div>
+                    </div>
+                    <ServiceHealthBadge status={svc.health_status} />
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
         </div>
       </div>
-
-      <div className="two-col-grid">
-        <div className="card">
-          <div className="card-header">
-            <div>
-              <h2 className="card-title">Recent Incident Activity</h2>
-              <p className="card-subtitle">Latest incidents retrieved from SQLite</p>
-            </div>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => onNavigateTab('incidents')}
-            >
-              View All
-            </button>
-          </div>
-
-          {!backendReachable ? (
-            <div className="empty-state">
-              <h3>Incident Feed Unavailable</h3>
-              <p>Connect to the FastAPI backend to load recorded incidents.</p>
-            </div>
-          ) : recentIncidents.length === 0 ? (
-            <div className="empty-state">
-              <h3>No Incidents Recorded</h3>
-              <p>
-                Zero incidents exist in SQLite right now. Create an incident or simulate a
-                monitoring threshold breach in the Monitoring tab.
-              </p>
-            </div>
-          ) : (
-            <div className="table-wrapper">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th>Service</th>
-                    <th>Severity</th>
-                    <th>Status</th>
-                    <th>Timestamp</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {recentIncidents.map((incident) => (
-                    <tr
-                      key={incident.incident_id}
-                      onClick={() => onSelectIncident(incident.incident_id)}
-                    >
-                      <td className="mono">{incident.incident_id}</td>
-                      <td>{incident.service}</td>
-                      <td>
-                        <SeverityBadge severity={incident.severity} />
-                      </td>
-                      <td>
-                        <IncidentStatusBadge status={incident.status} />
-                      </td>
-                      <td style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-                        {formatTimestamp(incident.timestamp)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        <div className="card">
-          <div className="card-header">
-            <div>
-              <h2 className="card-title">Service Health Summary</h2>
-              <p className="card-subtitle">Controlled synthetic services monitored by backend</p>
-            </div>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => onNavigateTab('monitoring')}
-            >
-              Open Metrics
-            </button>
-          </div>
-
-          {!backendReachable ? (
-            <div className="empty-state">
-              <h3>Service Health Unavailable</h3>
-              <p>Backend monitoring endpoint could not be reached.</p>
-            </div>
-          ) : services.length === 0 ? (
-            <div className="empty-state">
-              <h3>No Monitored Services</h3>
-              <p>No service summaries returned by `/api/v1/monitoring/services`.</p>
-            </div>
-          ) : (
-            <div className="table-wrapper">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Service</th>
-                    <th>Health</th>
-                    <th>Error Rate</th>
-                    <th>Latency</th>
-                    <th>Active Alerts</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {services.map((svc) => (
-                    <tr key={svc.service} onClick={() => onNavigateTab('monitoring')}>
-                      <td className="mono">{svc.service}</td>
-                      <td>
-                        <ServiceHealthBadge status={svc.health_status} />
-                      </td>
-                      <td className="mono">{(svc.error_rate * 100).toFixed(1)}%</td>
-                      <td className="mono">{svc.response_time_ms.toFixed(0)} ms</td>
-                      <td className="mono">{svc.active_incident_count}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+    </AnimatedContent>
   );
 }
