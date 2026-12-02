@@ -331,3 +331,30 @@ class TestInvestigationEndpoints:
             resp = client.post("/api/v1/incidents/INC-DB-ERR/investigate")
             assert resp.status_code == 500
             assert "persist" in resp.json()["detail"].lower()
+
+    def test_get_investigation_rolls_back_session_on_read_sqlalchemy_error(
+        self,
+        test_client: TestClient,
+        monkeypatch,
+    ) -> None:
+        from sqlalchemy.orm import Session
+
+        test_client.post("/api/v1/incidents", json=sample_incident_payload("INC-INV-READ-ERR"))
+
+        rollback_calls: list[bool] = []
+        orig_rollback = Session.rollback
+
+        def tracking_rollback(self):  # type: ignore[no-untyped-def]
+            rollback_calls.append(True)
+            return orig_rollback(self)
+
+        def fail_scalars(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+            raise SQLAlchemyError("simulated investigation read failure")
+
+        monkeypatch.setattr(Session, "rollback", tracking_rollback)
+        monkeypatch.setattr(Session, "scalars", fail_scalars)
+
+        resp = test_client.get("/api/v1/incidents/INC-INV-READ-ERR/investigation")
+        assert resp.status_code == 500
+        assert "query investigation report" in resp.json()["detail"].lower()
+        assert rollback_calls

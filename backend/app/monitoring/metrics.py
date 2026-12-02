@@ -97,10 +97,10 @@ class SyntheticTelemetryUpdate(BaseModel):
 
     service: str = Field(..., min_length=1, max_length=128)
     health_status: ServiceHealthStatus = ServiceHealthStatus.HEALTHY
-    error_rate: float = Field(default=0.01, ge=0.0, le=1.0)
-    response_time_ms: float = Field(default=120.0, ge=0.0)
-    cpu_usage_percent: float = Field(default=35.0, ge=0.0, le=100.0)
-    memory_usage_percent: float = Field(default=48.0, ge=0.0, le=100.0)
+    error_rate: float = Field(default=0.01, ge=0.0, le=1.0, allow_inf_nan=False)
+    response_time_ms: float = Field(default=120.0, ge=0.0, allow_inf_nan=False)
+    cpu_usage_percent: float = Field(default=35.0, ge=0.0, le=100.0, allow_inf_nan=False)
+    memory_usage_percent: float = Field(default=48.0, ge=0.0, le=100.0, allow_inf_nan=False)
     recent_logs: list[str] = Field(
         default_factory=lambda: ["[SYNTHETIC] Request processed normally (HTTP 200)"]
     )
@@ -117,6 +117,38 @@ class SyntheticTelemetryUpdate(BaseModel):
             raise ValueError("Service name cannot be empty or whitespace only.")
 
         return cleaned
+
+    @field_validator(
+        "error_rate",
+        "response_time_ms",
+        "cpu_usage_percent",
+        "memory_usage_percent",
+        mode="before",
+    )
+    @classmethod
+    def reject_boolean_metrics(cls, value: object) -> object:
+        """Reject boolean values before numeric coercion."""
+        if isinstance(value, bool):
+            raise ValueError("Metric value must be numeric, not boolean.")
+        return value
+
+    @field_validator("recent_logs", mode="before")
+    @classmethod
+    def check_recent_logs(cls, value: object) -> list[str]:
+        """Trim log entries and reject blank or non-string entries before mutating collector state."""
+        if not isinstance(value, list):
+            raise ValueError("recent_logs must be a list of strings.")
+
+        cleaned_logs: list[str] = []
+        for idx, item in enumerate(value):
+            if not isinstance(item, str):
+                raise ValueError(f"Log entry at index {idx} must be a string.")
+            stripped = item.strip()
+            if not stripped:
+                raise ValueError(f"Log entry at index {idx} cannot be blank.")
+            cleaned_logs.append(stripped)
+
+        return cleaned_logs
 
 
 class DetectedCondition(BaseModel):

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Filter, Plus, RefreshCw } from 'lucide-react';
 import { AnimatedContent } from './MotionPrimitives';
 import { apiClient } from '../services/api';
@@ -60,6 +60,11 @@ export function IncidentsSection({
   const [newLatencyMs, setNewLatencyMs] = useState('2400');
   const [creating, setCreating] = useState(false);
 
+  const onNotifyErrorRef = useRef(onNotifyError);
+  const incidentsRef = useRef(incidents);
+  onNotifyErrorRef.current = onNotifyError;
+  incidentsRef.current = incidents;
+
   useEffect(() => {
     if (!selectedIncidentId || !backendReachable) {
       setDetailedIncident(null);
@@ -76,9 +81,12 @@ export function IncidentsSection({
       })
       .catch((err) => {
         if (!cancelled) {
-          const fallback = incidents.find((i) => i.incident_id === selectedIncidentId) ?? null;
+          const fallback =
+            incidentsRef.current.find((i) => i.incident_id === selectedIncidentId) ?? null;
           setDetailedIncident(fallback);
-          onNotifyError(err instanceof Error ? err.message : 'Failed to load incident details.');
+          onNotifyErrorRef.current(
+            err instanceof Error ? err.message : 'Failed to load incident details.',
+          );
         }
       })
       .finally(() => {
@@ -90,7 +98,15 @@ export function IncidentsSection({
     return () => {
       cancelled = true;
     };
-  }, [selectedIncidentId, backendReachable, incidents, onNotifyError]);
+  }, [selectedIncidentId, backendReachable]);
+
+  useEffect(() => {
+    if (!selectedIncidentId) return;
+    const updatedFromList = incidents.find((i) => i.incident_id === selectedIncidentId);
+    if (updatedFromList) {
+      setDetailedIncident((prev) => (prev ? updatedFromList : prev));
+    }
+  }, [incidents, selectedIncidentId]);
 
   async function handleStatusChange(nextStatus: IncidentStatus) {
     if (!detailedIncident) return;

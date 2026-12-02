@@ -38,6 +38,10 @@ class DuplicateIncidentError(IncidentServiceError):
     """Raised when attempting to create an incident with an already-existing incident_id."""
 
 
+class ActiveIncidentConflictError(IncidentServiceError):
+    """Raised when activating an incident conflicts with another active incident for the same condition."""
+
+
 class IncidentPersistenceError(IncidentServiceError):
     """Raised when a SQLite read or write operation for incidents fails (HTTP 500)."""
 
@@ -248,11 +252,36 @@ class IncidentService:
                 f"Incident '{cleaned_id}' was not found."
             )
 
-        record.status = update.status.value
+        previous_status = record.status
+        target_status = update.status.value
+
+        if (
+            record.condition_key is not None
+            and previous_status not in ACTIVE_INCIDENT_STATUSES
+            and target_status in ACTIVE_INCIDENT_STATUSES
+        ):
+            existing_active = IncidentService.find_active_incident_by_condition(
+                session=session,
+                condition_key=record.condition_key,
+            )
+            if existing_active is not None and existing_active.incident_id != record.incident_id:
+                raise ActiveIncidentConflictError(
+                    f"Cannot update incident '{cleaned_id}' to '{target_status}': "
+                    f"active incident '{existing_active.incident_id}' already exists for "
+                    f"condition '{record.condition_key}'."
+                )
+
+        record.status = target_status
 
         try:
             session.commit()
             session.refresh(record)
+        except IntegrityError as exc:
+            session.rollback()
+            raise ActiveIncidentConflictError(
+                f"Cannot update incident '{cleaned_id}' to '{target_status}': "
+                "another active incident already exists for the same monitoring condition."
+            ) from exc
         except SQLAlchemyError as exc:
             session.rollback()
             raise IncidentPersistenceError(

@@ -40,6 +40,7 @@ from ..services.human_review_service import (
     ReviewPersistenceError,
 )
 from ..services.incident_service import (
+    ActiveIncidentConflictError,
     DuplicateIncidentError,
     IncidentNotFoundError,
     IncidentPersistenceError,
@@ -162,6 +163,11 @@ def update_incident_status(
     except IncidentNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except ActiveIncidentConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
     except IncidentPersistenceError as exc:

@@ -30,9 +30,20 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parent
 FRONTEND_DIR = REPO_ROOT / "frontend"
 VITE_BIN = FRONTEND_DIR / "node_modules" / "vite" / "bin" / "vite.js"
+REQUIRED_FRONTEND_DEPS: tuple[tuple[str, Path], ...] = (
+    ("vite", VITE_BIN),
+    ("@tailwindcss/vite", FRONTEND_DIR / "node_modules" / "@tailwindcss" / "vite" / "package.json"),
+    ("tailwindcss", FRONTEND_DIR / "node_modules" / "tailwindcss" / "package.json"),
+    ("echarts", FRONTEND_DIR / "node_modules" / "echarts" / "package.json"),
+)
 BACKEND_RUNNER = REPO_ROOT / "backend" / "run_server.py"
 RUNTIME_DIR = REPO_ROOT / ".homingo-runtime"
 FRONTEND_PID_FILE = RUNTIME_DIR / "frontend.pid.json"
+
+
+def _missing_frontend_dependencies() -> list[str]:
+    """Returns required frontend packages missing from frontend/node_modules."""
+    return [name for name, marker in REQUIRED_FRONTEND_DEPS if not marker.exists()]
 
 FRONTEND_HOST = "127.0.0.1"
 FRONTEND_PORT = 5173
@@ -206,10 +217,12 @@ def _spawn_frontend_process(headless: bool) -> int:
         raise RuntimeError(
             "Node.js ('node') was not found on PATH. Install Node.js 18+ to run the frontend."
         )
-    if not VITE_BIN.exists():
+    missing_deps = _missing_frontend_dependencies()
+    if missing_deps:
         raise RuntimeError(
-            f"Frontend dependencies are not installed ({VITE_BIN} missing).\n"
-            "Run: cd frontend && npm install"
+            "Required frontend dependencies are missing or out of sync "
+            f"({', '.join(missing_deps)}).\n"
+            "Run: npm.cmd ci --prefix frontend  (or: cd frontend && npm ci)"
         )
 
     cmd = [
@@ -339,13 +352,16 @@ def _ensure_frontend_running(headless: bool) -> tuple[bool, int]:
 
 
 def cmd_start(open_browser: bool, headless: bool) -> int:
-    if not VITE_BIN.exists():
+    missing_deps = _missing_frontend_dependencies()
+    if missing_deps:
         print(
             "====================================================================\n"
-            " ERROR: Frontend dependencies are not installed!\n"
-            " Please run the following commands once to install them:\n\n"
-            f'   cd "{FRONTEND_DIR}"\n'
-            "   npm install\n"
+            " ERROR: Required frontend dependencies are missing or out of sync!\n"
+            f" Missing packages: {', '.join(missing_deps)}\n"
+            " Please synchronize frontend packages with the lockfile first:\n\n"
+            "   npm.cmd ci --prefix frontend\n"
+            "   (or)\n"
+            f'   cd "{FRONTEND_DIR}" && npm ci\n'
             "====================================================================",
             file=sys.stderr,
         )

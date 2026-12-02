@@ -18,10 +18,14 @@ export function BlurText({
   const [visible, setVisible] = useState(() => prefersReducedMotion());
 
   useEffect(() => {
-    if (visible) return;
+    if (prefersReducedMotion()) {
+      setVisible(true);
+      return;
+    }
+    setVisible(false);
     const id = requestAnimationFrame(() => setVisible(true));
     return () => cancelAnimationFrame(id);
-  }, [visible]);
+  }, [text]);
 
   return (
     <span

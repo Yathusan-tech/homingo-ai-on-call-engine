@@ -1,4 +1,4 @@
-# Homingo — FastAPI Backend
+# TrinetraAI — FastAPI Backend
 
 > **Hack Days 2026 | Challenge B3 — The AI On-Call Engineer**
 > Modular FastAPI Backend, Persistent SQLite Incident Management, Synthetic Monitoring Pipeline, AI Investigation Persistence, and Human-in-the-Loop Audit History
@@ -7,7 +7,7 @@
 
 ## 1. Backend Architecture
 
-The backend lives in `backend/` as a standalone, modular FastAPI application that coordinates incident persistence, synthetic telemetry monitoring, and future orchestration of the existing `ai_engine` module:
+The backend lives in `backend/` as a standalone, modular FastAPI application that coordinates SQLite incident persistence, controlled synthetic telemetry monitoring, AI investigation orchestration via `ai_engine`, and append-only human review auditing:
 
 ```text
 backend/
@@ -17,28 +17,38 @@ backend/
 │   ├── config.py                        # Environment-driven BackendConfig & DetectionRuleConfig
 │   ├── database.py                      # SQLAlchemy 2.x SQLite engine & session lifecycle
 │   ├── dependencies.py                  # FastAPI request-scoped DB & service dependencies
+│   ├── runtime_diagnostics.py           # Shutdown signal diagnostics & process inspection helpers
 │   ├── models/
 │   │   ├── __init__.py
-│   │   └── incident.py                  # IncidentORM (SQLite) + Pydantic schemas & enums
+│   │   ├── incident.py                  # IncidentORM (SQLite) + Pydantic schemas, enums & partial index
+│   │   ├── investigation.py             # InvestigationReportORM + persisted investigation response schemas
+│   │   └── human_review.py              # HumanReviewDecisionORM + advisory review schemas
 │   ├── monitoring/
 │   │   ├── __init__.py
 │   │   └── metrics.py                   # Controlled synthetic telemetry collector & detection rules
 │   ├── routes/
 │   │   ├── __init__.py
 │   │   ├── health.py                    # GET /health and GET /api/v1/health
-│   │   ├── incidents.py                 # CRUD & lifecycle status endpoints (/api/v1/incidents)
+│   │   ├── incidents.py                 # Incident CRUD, status PATCH, AI investigation & human review routes
 │   │   └── monitoring.py                # Synthetic metrics, service health, and simulation routes
 │   └── services/
 │       ├── __init__.py
-│       ├── incident_service.py          # SQLite CRUD + active condition deduplication queries
-│       ├── monitoring_service.py        # Telemetry collection + non-duplicate incident creation
-│       └── ai_investigation_service.py  # Prepared Milestone 3 adapter for `ai_engine`
+│       ├── incident_service.py          # SQLite CRUD + active condition deduplication & conflict checks
+│       ├── monitoring_service.py        # Telemetry collection + atomic non-duplicate incident creation
+│       ├── ai_investigation_service.py  # `ai_engine` bridge, concurrency guard & report persistence
+│       └── human_review_service.py      # Append-only advisory human review audit trail service
 ├── tests/
+│   ├── __init__.py
 │   ├── conftest.py                      # Isolated temporary SQLite database & TestClient fixtures
 │   ├── test_health.py                   # Startup, Swagger UI, CORS, and health route tests
-│   ├── test_incidents.py                # Incident CRUD, invalid IDs, persistence, and AI bridge tests
-│   └── test_monitoring.py               # Synthetic metrics, detection rules, and deduplication tests
+│   ├── test_human_reviews.py            # Advisory review validation, ownership & concurrency tests
+│   ├── test_incidents.py                # Incident CRUD, metric validation, reopen conflict & persistence tests
+│   ├── test_investigations.py           # AI investigation execution, persistence, error mapping & lock tests
+│   ├── test_monitoring.py               # Synthetic metrics, detection rules, simulation & deduplication tests
+│   └── test_server_lifecycle.py         # Persistent runner PID matching, health readiness & stop tests
 ├── requirements.txt                     # Backend Python dependencies
+├── run_server.py                        # Persistent out-of-job Windows server launcher & health monitor
+├── server.ps1                           # PowerShell wrapper around `run_server.py`
 └── README.md                            # Backend documentation
 ```
 
@@ -63,7 +73,7 @@ python -m venv .venv
 
 ### Recommended: Persistent Out-of-Job Launcher (`backend\run_server.py`)
 
-This launcher runs via `.venv\Scripts\python.exe` (never blocked by Windows PowerShell `ExecutionPolicy`) and starts the backend on Windows using native **`Win32_Process.Create`** (CIM/WMI) with hidden window startup (`ShowWindow=0`) and in-process log redirection to `backend\logs\`. Because the server runs outside the caller's terminal Job Object, it survives even when your terminal/IDE wraps commands in a `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` Job Object. It verifies sustained survival before reporting `STARTED`, checks all 3 status invariants (`PID Exists`, `Process Match`, `Health Endpoint`), prevents duplicate processes and port conflicts, and supports graceful ASGI shutdown:
+This launcher runs via `.venv\Scripts\python.exe` (never blocked by Windows PowerShell `ExecutionPolicy`) and starts the backend on Windows using native **`Win32_Process.Create`** (CIM/WMI) with hidden window startup (`ShowWindow=0`) and in-process log redirection to `backend\logs\`. Because the server runs outside the caller's terminal Job Object, it survives even when your terminal/IDE wraps commands in a `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` Job Object. It verifies sustained survival before reporting `STARTED`, checks all 3 status invariants (`PID Exists`, `Process Match`, and `/health` returning HTTP `200` with `status == "healthy"` and `database == "connected"`), prevents duplicate processes and port conflicts, and supports graceful ASGI shutdown:
 
 ```powershell
 # Start the backend persistently on http://127.0.0.1:8000
@@ -129,18 +139,18 @@ Once started:
 | :--- | :--- | :--- | :--- |
 | `GET` | `/health` | `200` | Root service health, SQLite status, and `ai_engine_ready` flag. |
 | `GET` | `/api/v1/health` | `200` | Versioned health check endpoint. |
-| `GET` | `/api/v1/incidents` | `200`, `422` | List incidents (newest-first). Optional filters: `service`, `status`, `severity`. |
-| `GET` | `/api/v1/incidents/{incident_id}` | `200`, `404`, `422` | Retrieve a single incident by ID. |
-| `POST` | `/api/v1/incidents` | `201`, `409`, `422` | Create a new incident record in SQLite. |
-| `PATCH` | `/api/v1/incidents/{incident_id}/status` | `200`, `404`, `422` | Update incident status (`detected`, `investigating`, `resolved`, `dismissed`). |
+| `GET` | `/api/v1/incidents` | `200`, `422`, `500` | List incidents (newest-first). Optional filters: `service`, `status`, `severity`. |
+| `GET` | `/api/v1/incidents/{incident_id}` | `200`, `404`, `422`, `500` | Retrieve a single incident by ID. |
+| `POST` | `/api/v1/incidents` | `201`, `409`, `422`, `500` | Create a new incident record in SQLite (validates trimmed metric keys, finite bounds, and CPU/memory `0–100`). |
+| `PATCH` | `/api/v1/incidents/{incident_id}/status` | `200`, `404`, `409`, `422`, `500` | Update incident status (`detected`, `investigating`, `resolved`, `dismissed`); returns `409` if reopening conflicts with an already-active incident for the same `condition_key`. |
 | `POST` | `/api/v1/incidents/{incident_id}/investigate` | `200`, `404`, `409`, `422`, `500`, `502`, `503`, `504` | Run the Python `ai_engine` investigator off the event loop (`asyncio.to_thread`), persist the validated report in SQLite (`investigation_reports`), and return it. Rejects concurrent runs for the same incident with `409`. |
-| `GET` | `/api/v1/incidents/{incident_id}/investigation` | `200`, `404`, `422` | Retrieve the persisted AI investigation report for an incident (`404` if incident or report does not exist). |
+| `GET` | `/api/v1/incidents/{incident_id}/investigation` | `200`, `404`, `422`, `500` | Retrieve the persisted AI investigation report for an incident (`404` if incident or report does not exist). |
 | `POST` | `/api/v1/incidents/{incident_id}/investigation/reviews` | `201`, `404`, `422`, `500` | Append an immutable human `approved` or `rejected` decision for one recommendation into SQLite (`human_review_decisions`). Advisory only — never executes remediation. |
 | `GET` | `/api/v1/incidents/{incident_id}/investigation/reviews` | `200`, `404`, `422`, `500` | Retrieve the complete append-only human review audit history and latest effective decision per recommendation. |
 | `GET` | `/api/v1/incidents/{incident_id}/investigation/reviews/{review_id}` | `200`, `404`, `422`, `500` | Retrieve a specific human review decision after enforcing strict incident ownership. |
 | `GET` | `/api/v1/monitoring/metrics` | `200` | Collect synthetic service telemetry (`is_synthetic: true`) and evaluate detection rules. |
 | `GET` | `/api/v1/monitoring/services` | `200` | Get health status and `active_incident_count` for all monitored services. |
-| `POST` | `/api/v1/monitoring/simulate` | `200`, `422` | Inject synthetic degradation into a controlled test service (`auth-service`, `payment-api`, `order-worker`) for local testing/demos. |
+| `POST` | `/api/v1/monitoring/simulate` | `200`, `422` | Inject synthetic degradation into a controlled test service (`auth-service`, `payment-api`, `order-worker`) for local testing/demos; rejects empty or whitespace-only `recent_logs` (`422`). |
 
 ---
 
@@ -154,8 +164,8 @@ Once started:
    - **`resource_saturation`**: Triggers a `medium` incident when CPU or memory usage reaches `>= 90%`.
 3. **Deduplication Across Monitoring Cycles**:
    - Each triggered rule generates a deterministic `condition_key` (`<service>:<rule_name>`, e.g., `payment-api:elevated_error_rate`).
-   - Before creating an incident, `MonitoringService` queries SQLite for any existing incident with the same `condition_key` whose status is still active (`detected` or `investigating`).
-   - If an active incident exists, duplicate creation is suppressed on subsequent monitoring cycles. Once an engineer marks the incident `resolved` or `dismissed`, future recurrences will create a fresh incident.
+   - SQLite enforces uniqueness of active conditions via partial unique index `uq_incidents_active_condition_key` (`WHERE condition_key IS NOT NULL AND status IN ('detected', 'investigating')`), and `MonitoringService` performs atomic `INSERT ... ON CONFLICT DO NOTHING` inserts.
+   - If an active incident exists, duplicate creation is suppressed across concurrent and sequential monitoring cycles. Once an engineer marks the incident `resolved` or `dismissed`, future recurrences create a fresh incident; attempting to reopen an older resolved/dismissed incident while a newer one is active for the same `condition_key` cleanly returns `HTTP 409 Conflict`.
 
 ---
 

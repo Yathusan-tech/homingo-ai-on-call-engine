@@ -282,3 +282,137 @@ class TestIncidentEndpoints:
 
         assert response.status_code == 500
         assert "retrieve incident before updating" in response.json()["detail"].lower()
+
+    def test_reopening_resolved_monitoring_incident_with_active_duplicate_returns_409_and_keeps_db_usable(
+        self,
+        test_client: TestClient,
+        monkeypatch,
+    ) -> None:
+        from sqlalchemy.exc import IntegrityError
+
+        # 1. Trigger a monitoring incident for payment-api:elevated_error_rate
+        sim_resp = test_client.post(
+            "/api/v1/monitoring/simulate",
+            json={
+                "service": "payment-api",
+                "health_status": "degraded",
+                "error_rate": 0.35,
+                "response_time_ms": 200.0,
+                "cpu_usage_percent": 40.0,
+                "memory_usage_percent": 50.0,
+                "recent_logs": ["[SYNTHETIC] Payment upstream 500 spike"],
+            },
+        )
+        assert sim_resp.status_code == 200
+        first_ids = sim_resp.json()["newly_detected_incidents"]
+        assert len(first_ids) == 1
+        first_id = first_ids[0]
+
+        # 2. Resolve the first incident, then run monitoring again to create a newer active incident
+        resolve_first = test_client.patch(
+            f"/api/v1/incidents/{first_id}/status",
+            json={"status": "resolved"},
+        )
+        assert resolve_first.status_code == 200
+
+        second_cycle = test_client.get("/api/v1/monitoring/metrics")
+        assert second_cycle.status_code == 200
+        second_ids = second_cycle.json()["newly_detected_incidents"]
+        assert len(second_ids) == 1
+        second_id = second_ids[0]
+        assert second_id != first_id
+
+        # 3. Attempt to reopen the resolved incident while the newer active one exists -> HTTP 409
+        for active_target in ("investigating", "detected"):
+            reopen_resp = test_client.patch(
+                f"/api/v1/incidents/{first_id}/status",
+                json={"status": active_target},
+            )
+            assert reopen_resp.status_code == 409
+            detail_lower = reopen_resp.json()["detail"].lower()
+            assert "active incident" in detail_lower
+            assert "unique constraint" not in detail_lower
+            assert "sqlite" not in detail_lower
+
+        # 4. Database remains healthy and usable after the conflict
+        assert test_client.get(f"/api/v1/incidents/{first_id}").json()["status"] == "resolved"
+        assert test_client.get(f"/api/v1/incidents/{second_id}").json()["status"] == "detected"
+
+        # 5. Concurrent IntegrityError fallback on commit also rolls back cleanly and returns HTTP 409
+        orig_commit = Session.commit
+        rollback_calls: list[bool] = []
+        orig_rollback = Session.rollback
+
+        def tracking_rollback(self):  # type: ignore[no-untyped-def]
+            rollback_calls.append(True)
+            return orig_rollback(self)
+
+        def fail_integrity(self):  # type: ignore[no-untyped-def]
+            raise IntegrityError("UPDATE incidents", {}, Exception("UNIQUE constraint failed: incidents.condition_key"))
+
+        monkeypatch.setattr(Session, "rollback", tracking_rollback)
+        monkeypatch.setattr(Session, "commit", fail_integrity)
+        race_resp = test_client.patch(
+            f"/api/v1/incidents/{second_id}/status",
+            json={"status": "investigating"},
+        )
+        assert race_resp.status_code == 409
+        assert rollback_calls
+        assert "unique constraint" not in race_resp.json()["detail"].lower()
+
+        # Restore commit and confirm subsequent DB writes succeed
+        monkeypatch.setattr(Session, "commit", orig_commit)
+        resolve_second = test_client.patch(
+            f"/api/v1/incidents/{second_id}/status",
+            json={"status": "resolved"},
+        )
+        assert resolve_second.status_code == 200
+        reopen_now_allowed = test_client.patch(
+            f"/api/v1/incidents/{first_id}/status",
+            json={"status": "investigating"},
+        )
+        assert reopen_now_allowed.status_code == 200
+        assert reopen_now_allowed.json()["status"] == "investigating"
+
+    def test_metric_validation_normalizes_keys_and_enforces_consistent_bounds(
+        self,
+        test_client: TestClient,
+    ) -> None:
+        invalid_metric_payloads = [
+            {" error_rate ": 5.0},
+            {"error_rate": 1.01},
+            {"cpu_usage_percent": 150.0},
+            {" cpu_usage_percent ": 100.1},
+            {"memory_usage_percent": 120.0},
+            {" memory_usage_percent ": -1.0},
+            {"error_rate": 0.1, " error_rate ": 0.2},
+            {"error_rate": True},
+        ]
+
+        for bad_metrics in invalid_metric_payloads:
+            payload = sample_incident_payload()
+            payload["metrics"] = bad_metrics
+            resp = test_client.post("/api/v1/incidents", json=payload)
+            assert resp.status_code == 422, f"Expected 422 for metrics={bad_metrics}, got {resp.status_code}"
+
+        # Valid whitespace-padded metric keys are normalized and pass AI investigation cleanly
+        valid_payload = sample_incident_payload(incident_id="INC-NORM-METRICS")
+        valid_payload["metrics"] = {
+            " error_rate ": 0.25,
+            " response_time_ms ": 2100.0,
+            " cpu_usage_percent ": 88.5,
+            " memory_usage_percent ": 64.0,
+            " custom_queue_depth ": 12,
+        }
+        create_resp = test_client.post("/api/v1/incidents", json=valid_payload)
+        assert create_resp.status_code == 201
+        assert create_resp.json()["metrics"] == {
+            "error_rate": 0.25,
+            "response_time_ms": 2100.0,
+            "cpu_usage_percent": 88.5,
+            "memory_usage_percent": 64.0,
+            "custom_queue_depth": 12.0,
+        }
+
+        inv_resp = test_client.post("/api/v1/incidents/INC-NORM-METRICS/investigate")
+        assert inv_resp.status_code == 200

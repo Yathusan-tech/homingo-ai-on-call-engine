@@ -57,9 +57,17 @@ export function OverviewSection({
     const isDark = theme === 'dark';
     const textColor = isDark ? '#B5A9A1' : '#5F5E58';
     const gridColor = isDark ? '#3D352E' : '#C9C6BF';
+    const tooltipBg = isDark ? '#211A15' : '#FEFCF8';
+    const tooltipText = isDark ? '#F0EDE5' : '#302923';
 
     return {
-      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        backgroundColor: tooltipBg,
+        borderColor: gridColor,
+        textStyle: { color: tooltipText, fontSize: 12 },
+      },
       grid: { left: 36, right: 16, top: 16, bottom: 28 },
       xAxis: {
         type: 'category',
@@ -151,16 +159,39 @@ export function OverviewSection({
           </p>
         </div>
 
-        <div className="p-4 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container">
+        <div
+          className="p-4 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container"
+          data-testid="kpi-ai-engine"
+        >
           <div className="flex items-center justify-between text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant mb-2">
-            <span className="font-medium uppercase tracking-wider">AI Engine</span>
+            <span className="font-medium uppercase tracking-wider">AI Engine &amp; SQLite</span>
             <Server size={15} className="text-muted-olive" />
           </div>
           <div className="text-lg font-semibold font-mono text-light-on-surface dark:text-dark-on-surface">
             {health?.ai_engine_ready ? 'Ready' : 'Unavailable'}
           </div>
-          <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1">
-            Mode: {health?.monitoring_mode ?? '—'}
+          <p
+            className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5"
+            data-testid="kpi-database-status"
+          >
+            <span>
+              SQLite:{' '}
+              <strong
+                className={`font-mono ${
+                  health?.database === 'connected'
+                    ? 'text-light-healthy dark:text-dark-healthy'
+                    : health?.database
+                      ? 'text-light-critical-text dark:text-dark-critical-text'
+                      : ''
+                }`}
+              >
+                {health?.database ?? '—'}
+              </strong>
+            </span>
+            {health?.status === 'degraded' && (
+              <span className="badge badge-health-degraded">degraded</span>
+            )}
+            <span>· Mode: {health?.monitoring_mode ?? '—'}</span>
           </p>
         </div>
       </section>

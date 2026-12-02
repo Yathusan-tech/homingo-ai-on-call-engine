@@ -22,12 +22,19 @@ if not exist ".venv\Scripts\python.exe" (
     exit /b 1
 )
 
-if not exist "frontend\node_modules\vite\bin\vite.js" (
+set "MISSING_FRONTEND_DEPS="
+if not exist "frontend\node_modules\vite\bin\vite.js" set "MISSING_FRONTEND_DEPS=%MISSING_FRONTEND_DEPS% vite"
+if not exist "frontend\node_modules\@tailwindcss\vite\package.json" set "MISSING_FRONTEND_DEPS=%MISSING_FRONTEND_DEPS% @tailwindcss/vite"
+if not exist "frontend\node_modules\tailwindcss\package.json" set "MISSING_FRONTEND_DEPS=%MISSING_FRONTEND_DEPS% tailwindcss"
+if not exist "frontend\node_modules\echarts\package.json" set "MISSING_FRONTEND_DEPS=%MISSING_FRONTEND_DEPS% echarts"
+
+if defined MISSING_FRONTEND_DEPS (
     echo.
-    echo [ERROR] Frontend dependencies are not installed in "frontend\node_modules".
-    echo Please install frontend packages once before launching:
-    echo   cd /d "%~dp0frontend"
-    echo   npm install
+    echo [ERROR] Required frontend dependencies are missing or out of sync in "frontend\node_modules".
+    echo Missing packages:%MISSING_FRONTEND_DEPS%
+    echo Please synchronize frontend packages with the lockfile before launching:
+    echo   npm.cmd ci --prefix frontend
+    echo   ^(or: cd /d "%~dp0frontend" ^&^& npm ci^)
     echo.
     if "%~1"=="" pause
     exit /b 1

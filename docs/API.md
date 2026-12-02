@@ -1,4 +1,4 @@
-# Homingo — REST API Reference
+# TrinetraAI — REST API Reference
 
 Base URL (local default): `http://127.0.0.1:8000`
 Interactive Swagger UI: `http://127.0.0.1:8000/docs`
@@ -35,7 +35,12 @@ Lists persisted incidents newest-first. Optional query params: `service`, `statu
 Retrieves a single incident (`200 OK`, `404 Not Found`, or `422 Unprocessable Content` for invalid ID format).
 
 ### `POST /api/v1/incidents`
-Creates a new incident in SQLite (`201 Created`, `409 Conflict` if explicit `incident_id` exists, `422` on validation failure). Does **not** auto-run an AI investigation.
+Creates a new incident in SQLite (`201 Created`, `409 Conflict` if explicit `incident_id` exists, `422` on validation failure, `500` on persistence error). Does **not** auto-run an AI investigation.
+
+Metric validation rules (`422` on violation):
+- Metric keys are whitespace-trimmed and must be non-empty (duplicate keys after trimming are rejected).
+- Metric values must be finite non-negative numbers (booleans rejected).
+- `error_rate` must be within `0.0`–`1.0`; `cpu_usage_percent` and `memory_usage_percent` must be within `0.0`–`100.0`.
 
 **Request Example**
 ```json
@@ -55,7 +60,7 @@ Creates a new incident in SQLite (`201 Created`, `409 Conflict` if explicit `inc
 ```
 
 ### `PATCH /api/v1/incidents/{incident_id}/status`
-Updates incident lifecycle status.
+Updates incident lifecycle status (`200 OK`, `404 Not Found`, `409 Conflict`, `422`, `500`). Returns `409 Conflict` if reopening a `resolved` or `dismissed` monitoring incident to `detected` or `investigating` conflicts with another already-active incident for the same `condition_key`.
 
 **Request Example**
 ```json
@@ -172,18 +177,18 @@ Returns one specific `HumanReviewResponse`. Returns `404 Not Found` if `review_i
 
 - `GET /api/v1/monitoring/metrics?evaluate_rules=true` — Collects synthetic snapshots for `auth-service`, `payment-api`, and `order-worker` (`is_synthetic: true`) and creates deduplicated incidents on rule breach.
 - `GET /api/v1/monitoring/services` — Returns health summaries and `active_incident_count` per service.
-- `POST /api/v1/monitoring/simulate?evaluate_rules=true` — Updates synthetic telemetry for a test service (`service`, `health_status`, `error_rate`, `response_time_ms`, `cpu_usage_percent`, `memory_usage_percent`, `recent_logs`).
+- `POST /api/v1/monitoring/simulate?evaluate_rules=true` — Updates synthetic telemetry for a test service (`service`, `health_status`, `error_rate`, `response_time_ms`, `cpu_usage_percent`, `memory_usage_percent`, `recent_logs`). When `recent_logs` is provided, empty arrays or blank/whitespace-only entries are rejected with `422`.
 
 ---
 
 ## 6. Error Status Code Summary
 
-| HTTP Code | Meaning in Homingo |
+| HTTP Code | Meaning in TrinetraAI |
 |---:|---|
 | `404` | Missing incident, missing investigation report, missing review ID, or cross-incident review lookup |
-| `409` | Duplicate explicit `incident_id` on create, or overlapping concurrent `POST .../investigate` on the same incident |
-| `422` | Invalid ID format, invalid request body, invalid `decision`/`reviewer`/`notes`, or out-of-range / cross-incident recommendation reference |
-| `500` | SQLite persistence error (transaction rolled back cleanly) |
+| `409` | Duplicate explicit `incident_id` on create, reopening a resolved/dismissed incident that conflicts with an active monitoring `condition_key`, or overlapping concurrent `POST .../investigate` on the same incident |
+| `422` | Invalid ID format, invalid request body, invalid metric keys/bounds, blank `recent_logs` on `/simulate`, invalid `decision`/`reviewer`/`notes`, or out-of-range / cross-incident recommendation reference |
+| `500` | SQLite read or write persistence error (database session rolled back cleanly) |
 | `502` | LLM provider failure, authentication failure (sanitized without leaking keys), or ungrounded/invalid LLM report |
 | `503` | `LLM_PROVIDER=gemini` selected without a valid `GEMINI_API_KEY` |
 | `504` | Upstream LLM provider call exceeded `LLM_TIMEOUT_SECONDS` |

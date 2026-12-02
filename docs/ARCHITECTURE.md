@@ -1,4 +1,4 @@
-# Homingo — Technical Architecture Deep Dive
+# TrinetraAI — Technical Architecture Deep Dive
 
 This document complements the root [README.md](../README.md) with component-level design details, database constraints, concurrency mechanisms, and safety boundaries.
 
@@ -25,13 +25,13 @@ Key public exports (`from ai_engine import ...`):
    - Neutralizes case-insensitive `<UNTRUSTED_INCIDENT_LOGS>` / `<INCIDENT_METRICS>` closing/opening tags inside both logs and dynamic metric keys (`[ESCAPED_TAG]`).
    - Detects prompt-override patterns and prepends an explicit security notice reminding the model to treat logs strictly as passive data.
 3. **LLM Dispatch** (`ai-engine/llm_client.py`):
-   - Default `MockLLMClient` synthesizes deterministic, evidence-grounded JSON locally with `is_mock = True`.
+   - Default `MockLLMClient` synthesizes deterministic, evidence-grounded JSON locally with `is_mock = True`, handling explicit database/connection failures, CPU/memory resource saturation (`>= 90%`), general log/metric degradation, and insufficient-evidence cases.
    - Optional `GeminiLLMClient` configures `google-genai` with `response_mime_type="application/json"`, `response_schema=InvestigationReport`, and `HttpOptions(timeout=timeout_ms)`.
    - Error handling detects HTTP 401/403 authentication failures, classifies timeouts, and applies `redact_secrets()` (configured key, `key=`/`api_key=` URL params, and `AIza...` patterns).
 4. **JSON Parsing & Schema Validation**:
    - Extracts raw or Markdown-fenced JSON (` ```json ... ``` `) and enforces strict `InvestigationReport` Pydantic validation (`extra="forbid"`).
    - Forces `is_mock` from the actual client object (preventing model output from spoofing mock vs. live status).
-   - Enforces score/level consistency (`low < 0.40`, `0.40 <= medium < 0.75`, `high >= 0.75`) and exact `incident_id` match.
+   - Both `SYSTEM_PROMPT` and `ConfidenceScore` enforce aligned confidence tiers (`low`: `0.0 <= score < 0.4`, `medium`: `0.4 <= score < 0.75`, `high`: `0.75 <= score <= 1.0`) alongside exact `incident_id` matching.
 5. **Evidence Grounding Check** (`_verify_evidence_grounding`):
    - Every `log` evidence item (after stripping optional `[N]` prompt index prefixes) must match a supplied log line (or an excerpt >= `min(5, len(log_line))` characters to block trivial substring matches).
    - Every `metric` evidence item must reference a metric key actually present in `incident.metrics`.
@@ -112,9 +112,9 @@ Binding the hash to `incident_id` and the exact recommendation text ensures:
 | Operation | Mechanism | Guarantee |
 |---|---|---|
 | **Incident creation** | Explicit check + `IntegrityError`/`SQLAlchemyError` rollback | Concurrent duplicate `incident_id` inserts cleanly return `HTTP 409` rather than leaving a broken session |
+| **Monitoring incident deduplication & status reopening** | SQLite partial unique index `uq_incidents_active_condition_key` (`WHERE condition_key IS NOT NULL AND status IN ('detected', 'investigating')`), atomic `INSERT ... ON CONFLICT DO NOTHING`, and proactive reopen check + `IntegrityError` rollback | Duplicate active incidents for the same monitoring `condition_key` are suppressed under concurrency, and reopening a resolved/dismissed incident when another active incident exists for the same condition cleanly rolls back and returns `HTTP 409` |
 | **AI Investigation execution** | `asyncio.to_thread()` + per-`incident_id` `threading.Lock` `_in_flight` set | Event loop stays unblocked; overlapping `POST .../investigate` calls for the same incident receive `HTTP 409 Conflict` |
-| **Investigation persistence** | Single SQLite commit updating `investigation_reports` + advancing `detected` -> `investigating` | Atomic commit with rollback on `SQLAlchemyError` (`HTTP 500`) |
-| **Human review persistence** | `HumanReviewService._write_lock` + monotonic `id` PK + `PRAGMA busy_timeout=5000` | Simultaneous review submissions all persist cleanly with deterministic ordering and zero lost audit records |
+| **Investigation & review reads/writes** | Single SQLite commit updating `investigation_reports` + advancing `detected` -> `investigating`; `HumanReviewService._write_lock` + monotonic `id` PK + `PRAGMA busy_timeout=5000`; `SQLAlchemyError` rollback on read and write paths | Atomic persistence, deterministic audit ordering under simultaneous review submissions, and clean session rollback (`HTTP 500`) on database errors |
 | **Frontend submission guard** | Synchronous `useRef` (`submittingRef`) + disabled buttons | Prevents accidental double-click duplicate submissions |
 
 ---
@@ -123,9 +123,10 @@ Binding the hash to `incident_id` and the exact recommendation text ensures:
 
 On Windows, terminals and IDE runners often assign child processes to a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, which kills background servers as soon as the launcher exits.
 
-- `backend/run_server.py` and `homingo_launcher.py` spawn Uvicorn and Vite via Windows-native `Win32_Process.Create` (CIM/WMI), placing both servers outside the caller's Job Object.
+- `backend/run_server.py` and `homingo_launcher.py` (invoked by `run_homingo.bat` / `stop_homingo.bat`) spawn Uvicorn and Vite via Windows-native `Win32_Process.Create` (CIM/WMI), placing both servers outside the caller's Job Object.
+- Before starting Vite, `run_homingo.bat` and `homingo_launcher.py` perform a frontend dependency preflight check verifying `vite`, `@tailwindcss/vite`, `tailwindcss`, and `echarts` exist in `frontend/node_modules`, prompting `npm.cmd ci --prefix frontend` if any are missing.
 - Every `status` and `stop` check verifies three invariants before acting:
   1. **PID Exists** (`OpenProcess` / `GetExitCodeProcess`).
-  2. **Process Match** (exact command line matches Homingo's backend runner or Homingo's `frontend/` Vite path).
-  3. **Health / Port Readiness** (HTTP `200` on `/health` or `http://127.0.0.1:5173`).
+  2. **Process Match** (exact command line matches TrinetraAI's backend runner or `frontend/` Vite path).
+  3. **Health / Port Readiness** (`/health` returning HTTP `200` with `status == "healthy"` and `database == "connected"` for the backend, or HTTP `200` on `http://127.0.0.1:5173` for the frontend).
 - Backend shutdown uses a cooperative stop-signal file (`backend/logs/stop.signal`) so Uvicorn runs its full ASGI lifespan shutdown and disposes SQLAlchemy connections cleanly.

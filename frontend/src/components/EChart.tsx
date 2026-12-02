@@ -18,32 +18,44 @@ export function EChart({
 }: EChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
+  const optionRef = useRef<EChartsOption>(option);
   const { theme } = useTheme();
+
+  optionRef.current = option;
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
-    // In jsdom tests, clientWidth/clientHeight are 0; avoid noisy ECharts warnings
-    if (el.clientWidth === 0 && el.clientHeight === 0) {
-      return;
-    }
+    const initOrResize = () => {
+      if (el.clientWidth === 0 || el.clientHeight === 0) {
+        return;
+      }
+      if (!chartRef.current) {
+        const instance = echarts.init(el, undefined, { renderer: 'canvas' });
+        chartRef.current = instance;
+        instance.setOption(optionRef.current, { notMerge: true });
+      } else {
+        chartRef.current.resize();
+      }
+    };
 
-    const instance = echarts.init(el, undefined, { renderer: 'canvas' });
-    chartRef.current = instance;
+    initOrResize();
 
     let observer: ResizeObserver | undefined;
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(() => {
-        instance.resize();
+        initOrResize();
       });
       observer.observe(el);
     }
 
     return () => {
       observer?.disconnect();
-      instance.dispose();
-      chartRef.current = null;
+      if (chartRef.current) {
+        chartRef.current.dispose();
+        chartRef.current = null;
+      }
     };
   }, []);
 

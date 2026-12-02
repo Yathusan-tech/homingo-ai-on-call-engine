@@ -160,8 +160,12 @@ function DashboardShell() {
     },
   };
 
+  const handleNotifyError = useCallback((msg: string) => {
+    setErrorBanner(msg);
+  }, []);
+
   const navBtnBase =
-    'w-full flex items-center justify-between px-3 py-2 text-sm font-medium rounded border transition-colors text-left';
+    'w-auto lg:w-full shrink-0 flex items-center justify-between px-3 py-2 text-sm font-medium rounded border transition-colors text-left cursor-pointer';
   const navBtnActive =
     'bg-light-primary-container/60 text-light-on-primary-container border-light-primary/40 dark:bg-dark-primary-container dark:text-dark-on-primary-container dark:border-dark-primary/50';
   const navBtnIdle =
@@ -249,7 +253,7 @@ function DashboardShell() {
           </nav>
         </div>
 
-        <div className="hidden lg:block p-3 border-t border-light-outline-variant dark:border-dark-outline-variant">
+        <div className="px-3 py-2.5 lg:p-3 border-t border-light-outline-variant dark:border-dark-outline-variant">
           <div
             className="flex items-center gap-2.5 px-3 py-2 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container"
             data-testid="backend-connection-pill"
@@ -261,8 +265,8 @@ function DashboardShell() {
                   : 'bg-light-critical dark:bg-dark-critical'
               }`}
             />
-            <div className="min-w-0">
-              <div className="text-xs font-medium text-light-on-surface dark:text-dark-on-surface">
+            <div className="min-w-0 flex items-center justify-between gap-2 flex-1 lg:block">
+              <div className="text-xs font-medium text-light-on-surface dark:text-dark-on-surface whitespace-nowrap">
                 {backendReachable ? 'Backend Connected' : 'Backend Offline'}
               </div>
               <div className="font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
@@ -282,7 +286,7 @@ function DashboardShell() {
               </span>
             </div>
             <h1 className="text-xl font-semibold tracking-tight text-light-on-surface dark:text-dark-on-surface">
-              <BlurText text={tabMetadata[activeTab].title} />
+              <BlurText key={activeTab} text={tabMetadata[activeTab].title} />
             </h1>
             <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
               {tabMetadata[activeTab].subtitle}
@@ -376,7 +380,7 @@ function DashboardShell() {
               onIncidentMutated={async () => {
                 await fetchDashboardState(filters);
               }}
-              onNotifyError={(msg) => setErrorBanner(msg)}
+              onNotifyError={handleNotifyError}
               onOpenInvestigationTab={() => setActiveTab('investigation')}
             />
           )}
@@ -387,7 +391,7 @@ function DashboardShell() {
               servicesSummary={servicesSummary}
               backendReachable={backendReachable}
               onTelemetryUpdated={handleTelemetryUpdated}
-              onNotifyError={(msg) => setErrorBanner(msg)}
+              onNotifyError={handleNotifyError}
             />
           )}
 

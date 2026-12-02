@@ -511,9 +511,9 @@ export function HumanReviewSection({
                     backgroundColor: 'var(--bg-elevated)',
                     border:
                       latest?.decision === 'approved'
-                        ? '1px solid rgba(16, 185, 129, 0.45)'
+                        ? '1px solid var(--status-healthy)'
                         : latest?.decision === 'rejected'
-                          ? '1px solid rgba(244, 63, 94, 0.45)'
+                          ? '1px solid var(--sev-critical)'
                           : '1px solid var(--border-subtle)',
                   }}
                 >
@@ -570,7 +570,7 @@ export function HumanReviewSection({
                         data-testid={`approve-rec-btn-${idx}`}
                         disabled={!backendReachable || submitting}
                         style={{
-                          borderColor: 'rgba(16, 185, 129, 0.5)',
+                          borderColor: 'var(--status-healthy)',
                           color: 'var(--status-healthy)',
                         }}
                         onClick={() =>
@@ -586,7 +586,7 @@ export function HumanReviewSection({
                         data-testid={`reject-rec-btn-${idx}`}
                         disabled={!backendReachable || submitting}
                         style={{
-                          borderColor: 'rgba(244, 63, 94, 0.5)',
+                          borderColor: 'var(--sev-critical)',
                           color: 'var(--sev-critical)',
                         }}
                         onClick={() =>
@@ -607,7 +607,7 @@ export function HumanReviewSection({
                         marginTop: '10px',
                         padding: '8px 12px',
                         borderRadius: '6px',
-                        backgroundColor: 'rgba(15, 23, 42, 0.7)',
+                        backgroundColor: 'var(--bg-surface)',
                         border: '1px solid var(--border-subtle)',
                         fontSize: '12px',
                       }}
@@ -648,8 +648,8 @@ export function HumanReviewSection({
                         backgroundColor: 'var(--bg-surface)',
                         border:
                           pendingConfirmation.decision === 'approved'
-                            ? '1px solid rgba(16, 185, 129, 0.6)'
-                            : '1px solid rgba(244, 63, 94, 0.6)',
+                            ? '1px solid var(--status-healthy)'
+                            : '1px solid var(--sev-critical)',
                       }}
                     >
                       <div style={{ fontWeight: 600, marginBottom: '6px' }}>
@@ -694,7 +694,8 @@ export function HumanReviewSection({
                           style={{
                             marginBottom: '10px',
                             fontSize: '12px',
-                            color: '#fecdd3',
+                            fontWeight: 500,
+                            color: 'var(--sev-critical)',
                           }}
                         >
                           {validationMessage}

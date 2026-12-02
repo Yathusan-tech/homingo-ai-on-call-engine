@@ -40,17 +40,20 @@ export function MonitoringSection({
 
   const { theme } = useTheme();
   const snapshots = metricsData?.services ?? [];
-  const maxLatency = Math.max(
-    3500,
-    ...snapshots.map((s) => s.response_time_ms),
-  );
 
   const latencyChartOption = useMemo<EChartsOption>(() => {
     const isDark = theme === 'dark';
     const textColor = isDark ? '#B5A9A1' : '#5F5E58';
     const gridColor = isDark ? '#3D352E' : '#C9C6BF';
+    const tooltipBg = isDark ? '#211A15' : '#FEFCF8';
+    const tooltipText = isDark ? '#F0EDE5' : '#302923';
     return {
-      tooltip: { trigger: 'axis' },
+      tooltip: {
+        trigger: 'axis',
+        backgroundColor: tooltipBg,
+        borderColor: gridColor,
+        textStyle: { color: tooltipText, fontSize: 12 },
+      },
       legend: {
         data: ['Latency (ms)', 'Error Rate (%)'],
         textStyle: { color: textColor, fontSize: 11 },
@@ -104,8 +107,15 @@ export function MonitoringSection({
     const isDark = theme === 'dark';
     const textColor = isDark ? '#B5A9A1' : '#5F5E58';
     const gridColor = isDark ? '#3D352E' : '#C9C6BF';
+    const tooltipBg = isDark ? '#211A15' : '#FEFCF8';
+    const tooltipText = isDark ? '#F0EDE5' : '#302923';
     return {
-      tooltip: { trigger: 'axis' },
+      tooltip: {
+        trigger: 'axis',
+        backgroundColor: tooltipBg,
+        borderColor: gridColor,
+        textStyle: { color: tooltipText, fontSize: 12 },
+      },
       legend: {
         data: ['CPU (%)', 'Memory (%)'],
         textStyle: { color: textColor, fontSize: 11 },
@@ -194,36 +204,6 @@ export function MonitoringSection({
 
   return (
     <div data-testid="monitoring-section" className="space-y-6">
-      {snapshots.length > 0 && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="card">
-            <div className="card-header">
-              <span className="card-title">Response Latency & Error Rate</span>
-              <span className="text-[11px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Live Snapshot
-              </span>
-            </div>
-            <EChart
-              option={latencyChartOption}
-              height={210}
-              ariaLabel="Service response latency and error rate chart"
-            />
-          </div>
-          <div className="card">
-            <div className="card-header">
-              <span className="card-title">CPU & Memory Utilization</span>
-              <span className="text-[11px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Live Snapshot
-              </span>
-            </div>
-            <EChart
-              option={resourceChartOption}
-              height={210}
-              ariaLabel="Service CPU and memory utilization chart"
-            />
-          </div>
-        </div>
-      )}
       <div className="alert-banner info">
         <div className="alert-banner-body">
           <BarChart3 size={18} style={{ marginTop: '2px', flexShrink: 0 }} />
@@ -350,116 +330,40 @@ export function MonitoringSection({
         </div>
       )}
 
-      <div className="two-col-grid">
-        <div className="card">
-          <div className="card-header">
-            <div>
-              <h2 className="card-title">Error Rate & Response Latency</h2>
-              <p className="card-subtitle">
-                Thresholds: Error Rate ≥ 10% · Response Time ≥ 1500 ms
-              </p>
+      {snapshots.length > 0 && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4" data-testid="monitoring-charts-grid">
+          <div className="card">
+            <div className="card-header">
+              <div>
+                <h2 className="card-title">Response Latency &amp; Error Rate</h2>
+                <p className="card-subtitle">
+                  Thresholds: Error Rate ≥ 10% · Response Time ≥ 1500 ms
+                </p>
+              </div>
+              <span className="badge badge-synthetic">Live Snapshot</span>
             </div>
-            <span className="badge badge-synthetic">Live API</span>
+            <EChart
+              option={latencyChartOption}
+              height={220}
+              ariaLabel="Service response time comparison chart"
+            />
           </div>
-
-          <svg
-            role="img"
-            aria-label="Service response time comparison chart"
-            viewBox={`0 0 520 ${Math.max(120, snapshots.length * 52 + 20)}`}
-            style={{ width: '100%', height: 'auto', display: 'block', marginBottom: '12px' }}
-          >
-            {snapshots.map((svc, idx) => {
-              const y = idx * 50 + 16;
-              const widthPct = Math.min(1, svc.response_time_ms / maxLatency);
-              const barW = Math.max(6, Math.round(widthPct * 300));
-              const barColor =
-                svc.response_time_ms >= 3000
-                  ? '#f43f5e'
-                  : svc.response_time_ms >= 1500
-                    ? '#fb923c'
-                    : '#38bdf8';
-
-              return (
-                <g key={svc.service} transform={`translate(0, ${y})`}>
-                  <text x="0" y="14" fill="#f8fafc" fontSize="12" fontFamily="monospace">
-                    {svc.service}
-                  </text>
-                  <rect x="135" y="2" width="300" height="16" rx="6" fill="#172033" />
-                  <rect x="135" y="2" width={barW} height="16" rx="6" fill={barColor} />
-                  <text x="445" y="14" fill="#94a3b8" fontSize="12" fontFamily="monospace">
-                    {svc.response_time_ms.toFixed(0)} ms
-                  </text>
-                  <text x="135" y="32" fill="#64748b" fontSize="11">
-                    Error rate: {(svc.error_rate * 100).toFixed(2)}%
-                  </text>
-                </g>
-              );
-            })}
-          </svg>
-        </div>
-
-        <div className="card">
-          <div className="card-header">
-            <div>
-              <h2 className="card-title">CPU & Memory Utilization</h2>
-              <p className="card-subtitle">Saturation threshold: ≥ 90% utilization</p>
+          <div className="card">
+            <div className="card-header">
+              <div>
+                <h2 className="card-title">CPU &amp; Memory Utilization</h2>
+                <p className="card-subtitle">Saturation threshold: ≥ 90% utilization</p>
+              </div>
+              <span className="badge badge-synthetic">Live Snapshot</span>
             </div>
-            <span className="badge badge-synthetic">Live API</span>
+            <EChart
+              option={resourceChartOption}
+              height={220}
+              ariaLabel="Service CPU and memory utilization chart"
+            />
           </div>
-
-          {snapshots.map((svc) => (
-            <div
-              key={svc.service}
-              style={{
-                paddingBottom: '12px',
-                marginBottom: '12px',
-                borderBottom: '1px solid var(--border-subtle)',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-                <strong className="mono">{svc.service}</strong>
-                <ServiceHealthBadge status={svc.health_status} />
-              </div>
-
-              <div className="chart-row">
-                <div className="chart-row-header">
-                  <span style={{ color: 'var(--text-secondary)' }}>CPU</span>
-                  <span className="mono">{svc.cpu_usage_percent.toFixed(1)}%</span>
-                </div>
-                <div className="bar-track">
-                  <div
-                    className="bar-fill"
-                    style={{
-                      width: `${Math.min(100, svc.cpu_usage_percent)}%`,
-                      backgroundColor:
-                        svc.cpu_usage_percent >= 90 ? 'var(--sev-critical)' : 'var(--accent-blue)',
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div className="chart-row" style={{ marginBottom: 0 }}>
-                <div className="chart-row-header">
-                  <span style={{ color: 'var(--text-secondary)' }}>Memory</span>
-                  <span className="mono">{svc.memory_usage_percent.toFixed(1)}%</span>
-                </div>
-                <div className="bar-track">
-                  <div
-                    className="bar-fill"
-                    style={{
-                      width: `${Math.min(100, svc.memory_usage_percent)}%`,
-                      backgroundColor:
-                        svc.memory_usage_percent >= 90
-                          ? 'var(--sev-critical)'
-                          : 'var(--accent-indigo)',
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-          ))}
         </div>
-      </div>
+      )}
 
       <div className="card">
         <div className="card-header">

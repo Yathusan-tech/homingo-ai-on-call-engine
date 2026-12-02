@@ -1,9 +1,9 @@
-# Homingo
+# TrinetraAI
 ### AI-Powered Incident Investigation and Human-in-the-Loop Response Platform
 
 **From noisy incident signals to evidence-backed understanding and accountable human decisions.**
 
-Homingo is a full-stack incident management, AI investigation, and human-review platform that helps software and on-call engineers diagnose operational failures faster without surrendering control to unsafe automation. It consolidates service telemetry and incident records, runs evidence-grounded root-cause analysis with explicit confidence and uncertainty reporting, and enforces an advisory human-in-the-loop review gate backed by an immutable SQLite audit trail.
+TrinetraAI is a full-stack incident management, AI investigation, and human-review platform that helps software and on-call engineers diagnose operational failures faster without surrendering control to unsafe automation. It consolidates service telemetry and incident records, runs evidence-grounded root-cause analysis with explicit confidence and uncertainty reporting, and enforces an advisory human-in-the-loop review gate backed by an immutable SQLite audit trail.
 
 ---
 
@@ -12,7 +12,7 @@ Homingo is a full-stack incident management, AI investigation, and human-review 
 - [Challenge Context](#challenge-context)
 - [The Problem](#the-problem)
 - [Our Solution](#our-solution)
-- [How Homingo Works](#how-homingo-works)
+- [How TrinetraAI Works](#how-trinetraai-works)
 - [Key Features](#key-features)
 - [Safety and Trust](#safety-and-trust)
 - [Technology Stack](#technology-stack)
@@ -35,7 +35,9 @@ Homingo is a full-stack incident management, AI investigation, and human-review 
 - **Event**: Hack Days 2026
 - **Challenge**: Challenge B3 — *The AI On-Call Engineer*
 
-Modern reliability teams need AI assistance that reduces mean time to understand an outage while remaining transparent, verifiable, and safe. Homingo addresses Challenge B3 by separating **automated diagnosis** from **human decision-making**: the system detects anomalous service conditions, generates structured investigations strictly grounded in supplied logs and metrics, and records explicit engineer approvals or rejections for every recommended action without ever running unapproved remediation.
+Modern reliability teams need AI assistance that reduces mean time to understand an outage while remaining transparent, verifiable, and safe. TrinetraAI addresses Challenge B3 by separating **automated diagnosis** from **human decision-making**: the system detects anomalous service conditions, generates structured investigations strictly grounded in supplied logs and metrics, and records explicit engineer approvals or rejections for every recommended action without ever running unapproved remediation.
+
+*(Repository note: Windows launcher scripts and runtime metadata retain their original `run_homingo.bat`, `stop_homingo.bat`, `homingo_launcher.py`, and `.homingo-runtime/` filenames for compatibility.)*
 
 ---
 
@@ -53,14 +55,14 @@ When a software service degrades or fails, responding effectively is difficult f
 
 ## Our Solution
 
-Homingo brings the incident investigation lifecycle into a single, transparent workflow:
+TrinetraAI brings the incident investigation lifecycle into a single, transparent workflow:
 
 ### Implemented Today
 - **Centralized incident visibility**: Create, filter, inspect, and track incidents across their lifecycle (`detected`, `investigating`, `resolved`, `dismissed`) in SQLite.
-- **Controlled service telemetry & monitoring**: Monitor synthetic service health (`auth-service`, `payment-api`, `order-worker`), inject anomalies to test detection rules, and automatically create deduplicated incidents when thresholds breach.
+- **Controlled service telemetry & monitoring**: Monitor synthetic service health (`auth-service`, `payment-api`, `order-worker`), visualize latency/error/CPU/memory telemetry with interactive Apache ECharts graphs, inject anomalies to test detection rules, and automatically create deduplicated incidents when thresholds breach.
 - **Evidence-grounded AI investigation**: Analyze an incident's logs and metrics via the standalone `ai_engine` package to produce a validated JSON report containing root-cause hypotheses, verbatim supporting evidence, calibrated confidence scores, explicit uncertainty, and prioritized recommendations.
 - **Advisory human-in-the-loop review**: Review each AI-recommended action individually, confirm approval or rejection with a reviewer label and optional notes, and preserve every decision in an append-only SQLite audit log.
-- **Offline-ready demo & one-click Windows startup**: Runs out of the box in deterministic `mock` mode with no API key required, launched and stopped cleanly via batch scripts or a Desktop shortcut.
+- **Dark & Light operational UI + one-click Windows startup**: Responsive Tailwind CSS v4 + ECharts 6 dashboard with Dark/Light theme switching, running out of the box in deterministic `mock` mode with no API key required and launched cleanly via batch scripts or a Desktop shortcut.
 
 ### Planned Future Roadmap (Not Yet Implemented)
 - Real observability ingestion (Prometheus, OpenTelemetry, cloud log streams).
@@ -70,7 +72,7 @@ Homingo brings the incident investigation lifecycle into a single, transparent w
 
 ---
 
-## How Homingo Works
+## How TrinetraAI Works
 
 ### System Architecture
 
@@ -138,23 +140,23 @@ flowchart LR
 
 | # | Feature | What It Does | Practical Value |
 |---:|---|---|---|
-| 1 | **Incident Management** | Full CRUD and lifecycle management (`detected`, `investigating`, `resolved`, `dismissed`) with severity, status, and service filters. | Gives on-call engineers one persistent queue for both detected and manually reported incidents. |
-| 2 | **Monitoring Dashboard** | Displays response latency charts, error rates, CPU/memory bars, recent logs, and a controlled anomaly simulator (`POST /api/v1/monitoring/simulate`). | Lets judges and developers trigger realistic threshold breaches and verify duplicate-alert suppression live. |
+| 1 | **Incident Management** | Full CRUD and lifecycle management (`detected`, `investigating`, `resolved`, `dismissed`) with severity, status, and service filters, strict metric bounds validation, and `409` active-condition conflict checks. | Gives on-call engineers one persistent queue for both detected and manually reported incidents. |
+| 2 | **Monitoring Dashboard** | Displays interactive Apache ECharts latency, error-rate, and CPU/memory visualizations, recent logs, and a controlled anomaly simulator (`POST /api/v1/monitoring/simulate`). | Lets judges and developers trigger realistic threshold breaches and verify duplicate-alert suppression live. |
 | 3 | **AI Root-Cause Investigation** | Runs `ai_engine` off FastAPI's event loop (`asyncio.to_thread`) with per-incident concurrency protection (`HTTP 409` on overlapping runs). | Keeps the API responsive while generating structured root-cause analysis on demand. |
 | 4 | **Evidence-Grounded Reports** | Rejects LLM outputs that cite log lines or metric keys absent from the supplied incident input. | Prevents hallucinated telemetry from reaching the on-call engineer. |
-| 5 | **Confidence & Uncertainty** | Enforces strict alignment between numerical confidence (`0.0`–`1.0`) and tier (`low`, `medium`, `high`), paired with explicit open questions. | Helps engineers calibrate trust and immediately see what still needs manual verification. |
+| 5 | **Confidence & Uncertainty** | Enforces strict alignment between numerical confidence (`0.0`–`1.0`) and tier (`low < 0.4`, `0.4 <= medium < 0.75`, `high >= 0.75`), paired with explicit open questions. | Helps engineers calibrate trust and immediately see what still needs manual verification. |
 | 6 | **Advisory Recommendations** | Outputs prioritized steps (`immediate`, `short_term`, `follow_up`), each paired with a `safety_note`. | Provides actionable next steps while surfacing operational risks before anything is touched. |
 | 7 | **Human-in-the-Loop Approval & Rejection** | Engineers inspect each recommendation, enter a reviewer label and optional notes, and confirm `approved` or `rejected` via an explicit confirmation step. | Enforces human accountability before any operational change is considered. |
 | 8 | **Append-Only Review Audit History** | Every decision creates a new immutable row (`REV-...`) with UTC timestamp, reviewer label, notes, and snapshot of the reviewed recommendation. | Preserves complete decision history for postmortems and shift handoffs, even if a decision is later revised. |
-| 9 | **Persistent SQLite Storage** | Stores `incidents`, `investigation_reports`, and `human_review_decisions` with foreign keys (`ON DELETE CASCADE`) and busy-timeout handling. | Zero external database setup; all incidents, reports, and reviews survive page reloads and server restarts. |
-| 10 | **Mock Mode for Offline Testing** | Deterministic `MockLLMClient` analyzes supplied logs and metrics locally with zero API cost and clear `Mock LLM Provider` UI badges. | Guarantees a reliable, repeatable hackathon demo without internet access or external API quotas. |
-| 11 | **One-Click Windows Launcher** | `run_homingo.bat`, `stop_homingo.bat`, `homingo_launcher.py`, and `create_desktop_shortcut.ps1` manage both backend and frontend cleanly. | Starts both servers, verifies HTTP readiness, opens the dashboard, and shuts down only Homingo's own processes. |
+| 9 | **Persistent SQLite Storage** | Stores `incidents`, `investigation_reports`, and `human_review_decisions` with foreign keys (`ON DELETE CASCADE`), partial unique active-condition indexing, and busy-timeout handling. | Zero external database setup; all incidents, reports, and reviews survive page reloads and server restarts. |
+| 10 | **Mock Mode for Offline Testing** | Deterministic `MockLLMClient` analyzes supplied logs and metrics (including database failures and `>= 90%` CPU/memory saturation) locally with zero API cost and clear `Mock LLM Provider` UI badges. | Guarantees a reliable, repeatable hackathon demo without internet access or external API quotas. |
+| 11 | **One-Click Windows Launcher** | `run_homingo.bat`, `stop_homingo.bat`, `homingo_launcher.py`, and `create_desktop_shortcut.ps1` manage both backend and frontend cleanly with dependency preflight checks. | Starts both servers, verifies backend DB health and frontend HTTP readiness, opens the dashboard, and shuts down only TrinetraAI's own processes. |
 
 ---
 
 ## Safety and Trust
 
-Homingo is intentionally designed as an **advisory incident-response system**, not an autonomous remediation bot:
+TrinetraAI is intentionally designed as an **advisory incident-response system**, not an autonomous remediation bot:
 
 - **No automatic remediation**: Neither the AI engine, the backend, nor the frontend executes shell commands, restarts services, modifies databases, or triggers external infrastructure actions.
 - **Advisory human decisions only**: Approving or rejecting a recommendation records an immutable human decision (`remediation_executed: false`) in SQLite and leaves the original AI recommendation unchanged. Both the main Human Review banner and the pre-submission confirmation panel state this explicitly.
@@ -163,7 +165,7 @@ Homingo is intentionally designed as an **advisory incident-response system**, n
 - **Secret redaction**: Configured API keys, `key=`/`api_key=` URL query parameters, and Google API key patterns (`AIza...`) are redacted from provider exceptions before reaching API responses, and `EngineConfig` excludes `gemini_api_key` from its `repr`.
 - **Transparent mock vs. live distinction**: Mock mode is the default for offline development and demos, and every report explicitly flags `is_mock: true` (rendered as a `Mock LLM Provider` badge in the UI). Optional Google Gemini integration is implemented and tested with stubbed SDK clients, but live Gemini API calls are not required for the demonstration.
 
-> **Scope note**: Homingo is a hackathon prototype built for local demonstration and evaluation. It does not include authentication, role-based access control, TLS termination, or enterprise production hardening.
+> **Scope note**: TrinetraAI is a hackathon prototype built for local demonstration and evaluation. It does not include authentication, role-based access control, TLS termination, or enterprise production hardening.
 
 ---
 
@@ -173,10 +175,10 @@ Homingo is intentionally designed as an **advisory incident-response system**, n
 |---|---|
 | **AI Investigation Engine** | Python 3.11+ (verified on 3.13.14), Pydantic v2 (`2.14.4`), `python-dotenv`, `google-genai` SDK (optional live provider), deterministic `MockLLMClient` |
 | **Backend API** | FastAPI (`>=0.115.0`), Uvicorn (`>=0.30.0`), SQLAlchemy 2.x (`>=2.0.0`), Pydantic v2 |
-| **Database** | SQLite 3 (local file `backend/data/oncall_backend.db`) with `PRAGMA foreign_keys=ON` and `PRAGMA busy_timeout=5000` |
-| **Frontend Dashboard** | React 19, TypeScript 5.7, Vite 6, `lucide-react`, custom responsive dark-theme CSS |
+| **Database** | SQLite 3 (local file `backend/data/oncall_backend.db`) with `PRAGMA foreign_keys=ON`, `PRAGMA busy_timeout=5000`, and partial unique active-condition index |
+| **Frontend Dashboard** | React 19, TypeScript 5.7, Vite 6, Tailwind CSS v4 (`@tailwindcss/vite`), Apache ECharts 6, `lucide-react`, Dark & Light theme switching (`ThemeContext`, `trinetra.css`) |
 | **Automated Testing** | `pytest` (`9.2.0`), FastAPI `TestClient` / `httpx`, Vitest 3, React Testing Library, `@testing-library/user-event`, `jsdom` |
-| **Windows Tooling** | Batch launchers (`run_homingo.bat`, `stop_homingo.bat`), Python orchestrator (`homingo_launcher.py`), out-of-job Windows process manager (`backend/run_server.py`), PowerShell shortcut creator (`create_desktop_shortcut.ps1`) |
+| **Windows Tooling** | Batch launchers (`run_homingo.bat`, `stop_homingo.bat`), Python orchestrator (`homingo_launcher.py`) with frontend dependency preflight checks, out-of-job Windows process manager (`backend/run_server.py`), PowerShell shortcut creator (`create_desktop_shortcut.ps1`) |
 
 ---
 
@@ -267,18 +269,24 @@ Homingo is intentionally designed as an **advisory incident-response system**, n
 │       ├── main.tsx
 │       ├── vite-env.d.ts
 │       ├── components/
+│       │   ├── EChart.tsx
 │       │   ├── HumanReviewSection.tsx
 │       │   ├── IncidentsSection.tsx
 │       │   ├── InvestigationSection.tsx
 │       │   ├── MonitoringSection.tsx
+│       │   ├── MotionPrimitives.tsx
 │       │   ├── OverviewSection.tsx
 │       │   └── StatusBadges.tsx
+│       ├── context/
+│       │   └── ThemeContext.tsx
 │       ├── services/
 │       │   └── api.ts
 │       ├── styles/
-│       │   └── dashboard.css
+│       │   ├── dashboard.css
+│       │   └── trinetra.css
 │       ├── test/
 │       │   ├── dashboard.test.tsx
+│       │   ├── echart.test.tsx
 │       │   └── setup.ts
 │       └── types/
 │           └── api.ts
@@ -305,9 +313,9 @@ Homingo is intentionally designed as an **advisory incident-response system**, n
 
 Follow this walkthrough during a live hackathon demonstration (see also [docs/DEMO_GUIDE.md](docs/DEMO_GUIDE.md) for a presenter script):
 
-1. **Launch Homingo**: Double-click `run_homingo.bat` (or the Desktop shortcut). Observe both the FastAPI backend (`:8000`) and React frontend (`:5173`) start automatically and open the dashboard.
-2. **Inspect System Overview**: Confirm the sidebar shows **Backend Connected**, SQLite status is `connected`, `AI Engine: Ready`, and live KPI cards display active/critical counts and monitored services.
-3. **Open Monitoring**: Navigate to **Monitoring** to show the synthetic service telemetry charts (response time, error rate, CPU, memory) and recent logs for `auth-service`, `payment-api`, and `order-worker`.
+1. **Launch TrinetraAI**: Double-click `run_homingo.bat` (or the Desktop shortcut). Observe both the FastAPI backend (`:8000`) and React frontend (`:5173`) start automatically and open the dashboard.
+2. **Inspect System Overview**: Confirm the sidebar shows **Backend Connected**, the `AI Engine & SQLite` card reports `SQLite: connected` and `AI Engine: Ready`, live KPI cards and ECharts charts display active/critical counts and monitored services, and Dark/Light theme switching works cleanly from the top header.
+3. **Open Monitoring**: Navigate to **Monitoring** to show the interactive ECharts synthetic telemetry visualizations (response time, error rate, CPU, memory) and recent logs for `auth-service`, `payment-api`, and `order-worker`.
 4. **Generate or Simulate an Incident**:
    - Either click **Simulate Anomaly** in **Monitoring** (e.g., set `payment-api` to `degraded`, error rate `0.35`, latency `2400 ms`) to trigger rule-based incident detection, **or**
    - Go to **Incidents** → **Report Incident** and submit a critical `payment-api` failure with logs `Database connection failed` and `Request returned HTTP 500`.
@@ -340,13 +348,13 @@ python -m venv .venv
 .\.venv\Scripts\pip.exe install -r requirements.txt
 .\.venv\Scripts\pip.exe install -r backend\requirements.txt
 
-# 3. Install React frontend dependencies
-npm.cmd --prefix frontend install
+# 3. Synchronize React frontend dependencies with package-lock.json
+npm.cmd ci --prefix frontend
 ```
 
 ### Optional Environment Setup
 
-No `.env` file or API key is required to run Homingo in default `mock` mode. If you want to customize configuration:
+No `.env` file or API key is required to run TrinetraAI in default `mock` mode. If you want to customize configuration:
 
 ```powershell
 Copy-Item .env.example .env
@@ -368,8 +376,8 @@ SQLite requires no manual setup or migration command. On backend startup, FastAP
 
 | Action | How to Run |
 |---|---|
-| **Start Homingo (Backend + Frontend)** | Double-click `run_homingo.bat` (or run `.\run_homingo.bat`) |
-| **Stop Homingo Cleanly** | Double-click `stop_homingo.bat` (or run `.\stop_homingo.bat`) |
+| **Start TrinetraAI (Backend + Frontend)** | Double-click `run_homingo.bat` (or run `.\run_homingo.bat`) |
+| **Stop TrinetraAI Cleanly** | Double-click `stop_homingo.bat` (or run `.\stop_homingo.bat`) |
 | **Create / Update Desktop Shortcut** | `powershell -NoProfile -ExecutionPolicy Bypass -File .\create_desktop_shortcut.ps1` |
 | **Check Combined Service Status** | `.\.venv\Scripts\python.exe homingo_launcher.py status` |
 | **Inspect Backend Logs** | `.\.venv\Scripts\python.exe backend\run_server.py logs` |
@@ -385,10 +393,10 @@ SQLite requires no manual setup or migration command. On backend startup, FastAP
 | **ReDoc API Reference** | `http://127.0.0.1:8000/redoc` |
 
 ### What the Launcher Does Automatically
-1. Verifies `.venv\Scripts\python.exe` and `frontend\node_modules` exist before starting.
-2. Checks whether the FastAPI backend is already running and healthy on port `8000`; reuses it if healthy or starts it out-of-job via `backend/run_server.py`.
+1. Verifies `.venv\Scripts\python.exe` and required locked frontend packages (`vite`, `@tailwindcss/vite`, `tailwindcss`, `echarts`) in `frontend\node_modules` before starting, instructing `npm.cmd ci --prefix frontend` if any are missing.
+2. Checks whether the FastAPI backend is already running and healthy on port `8000` (`/health` returning HTTP `200` with `status == "healthy"` and `database == "connected"`); reuses it if healthy or starts it out-of-job via `backend/run_server.py`.
 3. Checks or starts Vite (`127.0.0.1:5173`) in its own persistent Windows process, tracks its exact PID in `.homingo-runtime/frontend.pid.json`, and waits for an HTTP `200` response before opening the browser.
-4. On shutdown (`stop_homingo.bat`), verifies both the PID and command line belong specifically to Homingo before stopping them, never terminating unrelated Python or Node processes.
+4. On shutdown (`stop_homingo.bat`), verifies both the PID and command line belong specifically to TrinetraAI's backend/frontend before stopping them, never terminating unrelated Python or Node processes.
 
 ---
 
@@ -425,10 +433,10 @@ All routes are served by FastAPI on `http://127.0.0.1:8000` (interactive schema 
 |---|---|---|---|
 | `GET` | `/health` | Root health check | `200` — Reports `status`, SQLite `database` status, `ai_engine_ready`, `monitoring_mode` |
 | `GET` | `/api/v1/health` | Versioned health check | `200` — Same structured health payload under `/api/v1` |
-| `GET` | `/api/v1/incidents` | List persisted incidents | `200`, `422` — Newest-first; optional query filters `service`, `status`, `severity` |
-| `GET` | `/api/v1/incidents/{incident_id}` | Get one incident | `200`, `404`, `422` — Validates `incident_id` format and returns full logs/metrics |
-| `POST` | `/api/v1/incidents` | Create incident | `201`, `409`, `422`, `500` — Persists to SQLite; does not auto-run AI investigation |
-| `PATCH` | `/api/v1/incidents/{incident_id}/status` | Update incident lifecycle status | `200`, `404`, `422`, `500` — Accepts `detected`, `investigating`, `resolved`, `dismissed` |
+| `GET` | `/api/v1/incidents` | List persisted incidents | `200`, `422`, `500` — Newest-first; optional query filters `service`, `status`, `severity` |
+| `GET` | `/api/v1/incidents/{incident_id}` | Get one incident | `200`, `404`, `422`, `500` — Validates `incident_id` format and returns full logs/metrics |
+| `POST` | `/api/v1/incidents` | Create incident | `201`, `409`, `422`, `500` — Persists to SQLite with strict metric validation; does not auto-run AI investigation |
+| `PATCH` | `/api/v1/incidents/{incident_id}/status` | Update incident lifecycle status | `200`, `404`, `409`, `422`, `500` — Accepts `detected`, `investigating`, `resolved`, `dismissed`; returns `409` if reopening conflicts with an active monitoring condition |
 | `POST` | `/api/v1/incidents/{incident_id}/investigate` | Run & persist AI investigation | `200`, `404`, `409`, `422`, `500`, `502`, `503`, `504` — Runs via `asyncio.to_thread`; rejects overlapping runs (`409`); increments `attempt_count` on sequential re-runs |
 | `GET` | `/api/v1/incidents/{incident_id}/investigation` | Retrieve persisted AI report | `200`, `404`, `422`, `500` — Returns saved report with `investigation_id` and `recommendation_ids`, or `404` if none exists |
 | `POST` | `/api/v1/incidents/{incident_id}/investigation/reviews` | Record human approval/rejection | `201`, `404`, `422`, `500` — Appends immutable audit row (`remediation_executed: false`); enforces recommendation ownership |
@@ -436,13 +444,13 @@ All routes are served by FastAPI on `http://127.0.0.1:8000` (interactive schema 
 | `GET` | `/api/v1/incidents/{incident_id}/investigation/reviews/{review_id}` | Get one review record | `200`, `404`, `422`, `500` — Enforces strict incident ownership (`404` for cross-incident IDs) |
 | `GET` | `/api/v1/monitoring/metrics` | Collect synthetic telemetry | `200` — Returns controlled testbed metrics (`is_synthetic: true`) and evaluates detection rules (`evaluate_rules=true`) |
 | `GET` | `/api/v1/monitoring/services` | Get monitored service summaries | `200` — Returns service health and SQLite `active_incident_count` |
-| `POST` | `/api/v1/monitoring/simulate` | Inject synthetic degradation | `200`, `422` — Updates controlled service metrics/logs and evaluates deduplicated detection rules |
+| `POST` | `/api/v1/monitoring/simulate` | Inject synthetic degradation | `200`, `422` — Updates controlled service metrics/logs (rejects empty/blank `recent_logs`) and evaluates deduplicated detection rules |
 
 ---
 
 ## Testing
 
-All automated tests run completely offline without a Gemini API key.
+All automated tests run completely offline without a Gemini API key (Gemini request shaping, auth/error mapping, and redaction are tested using injected stub SDK clients; live external Gemini API calls are not run during automated verification).
 
 ### Commands (Windows PowerShell)
 
@@ -464,10 +472,10 @@ npm.cmd --prefix frontend run build
 
 | Component | Suite Command | Verified Outcome |
 |---|---|---|
-| **AI Investigation Engine** | `.\.venv\Scripts\python.exe -m pytest tests -v` | **76 passed, 0 failed** |
-| **FastAPI Backend** | `.\.venv\Scripts\python.exe -m pytest backend\tests -v` | **44 passed, 0 failed** |
-| **React Frontend** | `npm.cmd --prefix frontend test` | **17 passed, 0 failed** |
-| **Total Automated Tests** | All suites combined | **137 passed, 0 failed** |
+| **AI Investigation Engine** | `.\.venv\Scripts\python.exe -m pytest tests -v` | **81 passed, 0 failed** |
+| **FastAPI Backend** | `.\.venv\Scripts\python.exe -m pytest backend\tests -v` | **65 passed, 0 failed** |
+| **React Frontend** | `npm.cmd --prefix frontend test` | **22 passed, 0 failed** |
+| **Total Automated Tests** | All suites combined | **168 passed, 0 failed** |
 | **Frontend Production Build** | `npm.cmd --prefix frontend run build` (`tsc -b && vite build`) | **Succeeded (0 errors)** |
 
 ---
@@ -511,4 +519,4 @@ npm.cmd --prefix frontend run build
 
 ## Closing Statement
 
-Software incidents demand speed, clarity, and restraint. Homingo shows how AI can accelerate root-cause investigation without becoming an unaccountable black box—combining structured incident tracking, evidence-grounded hypotheses, honest uncertainty reporting, and an immutable human-in-the-loop review trail so engineers move reliably from raw incident signals to accountable human decisions.
+Software incidents demand speed, clarity, and restraint. TrinetraAI shows how AI can accelerate root-cause investigation without becoming an unaccountable black box—combining structured incident tracking, evidence-grounded hypotheses, honest uncertainty reporting, and an immutable human-in-the-loop review trail so engineers move reliably from raw incident signals to accountable human decisions.

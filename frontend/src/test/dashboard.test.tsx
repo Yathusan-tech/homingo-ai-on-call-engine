@@ -1,9 +1,12 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { HumanReviewSection } from '../components/HumanReviewSection';
 import { InvestigationSection } from '../components/InvestigationSection';
+import { BlurText } from '../components/MotionPrimitives';
+import { MonitoringSection } from '../components/MonitoringSection';
+import { OverviewSection } from '../components/OverviewSection';
 import { apiClient } from '../services/api';
 import type {
   HealthResponse,
@@ -804,5 +807,145 @@ describe('Milestone 4 Human-in-the-Loop Review Workflow', () => {
     expect(screen.queryByTestId('rec-latest-decision-0')).not.toBeInTheDocument();
     // Historical audit trail still preserves the older review record
     expect(screen.getAllByTestId('audit-history-item')).toHaveLength(1);
+  });
+});
+
+describe('Stage 3 Frontend Styling & Reliability Regressions', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    window.localStorage.clear();
+    document.documentElement.classList.add('dark');
+  });
+
+  it('displays actual SQLite connected and degraded status in Overview without fabricating offline values', () => {
+    const { rerender } = render(
+      <OverviewSection
+        health={mockHealth}
+        incidents={mockIncidents}
+        services={mockServices.services}
+        loading={false}
+        backendReachable={true}
+        onSelectIncident={() => {}}
+        onNavigateTab={() => {}}
+      />,
+    );
+
+    expect(screen.getByTestId('kpi-database-status')).toHaveTextContent(/SQLite:\s*connected/i);
+
+    rerender(
+      <OverviewSection
+        health={{ ...mockHealth, status: 'degraded', database: 'error' }}
+        incidents={mockIncidents}
+        services={mockServices.services}
+        loading={false}
+        backendReachable={true}
+        onSelectIncident={() => {}}
+        onNavigateTab={() => {}}
+      />,
+    );
+
+    expect(screen.getByTestId('kpi-database-status')).toHaveTextContent(/SQLite:\s*error/i);
+    expect(screen.getByTestId('kpi-database-status')).toHaveTextContent(/degraded/i);
+
+    rerender(
+      <OverviewSection
+        health={null}
+        incidents={[]}
+        services={[]}
+        loading={false}
+        backendReachable={false}
+        onSelectIncident={() => {}}
+        onNavigateTab={() => {}}
+      />,
+    );
+
+    expect(screen.getByTestId('kpi-database-status')).toHaveTextContent(/SQLite:\s*—/);
+    expect(screen.getByTestId('kpi-database-status')).not.toHaveTextContent(/connected/i);
+  });
+
+  it('renders exactly two ECharts in MonitoringSection without duplicate legacy charts', () => {
+    const { container } = render(
+      <MonitoringSection
+        metricsData={mockMetrics}
+        servicesSummary={mockServices.services}
+        backendReachable={true}
+        onTelemetryUpdated={async () => {}}
+        onNotifyError={() => {}}
+      />,
+    );
+
+    const chartImgs = screen.getAllByRole('img');
+    expect(chartImgs).toHaveLength(2);
+    expect(
+      screen.getByRole('img', { name: /Service response time comparison chart/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: /Service CPU and memory utilization chart/i }),
+    ).toBeInTheDocument();
+    expect(container.querySelector('svg[role="img"]')).toBeNull();
+  });
+
+  it('keeps TrinetraAI branding, keeps backend status visible on small screens, toggles theme, and avoids redundant getIncident fetches', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(apiClient, 'getHealth').mockResolvedValue(mockHealth);
+    vi.spyOn(apiClient, 'listIncidents').mockResolvedValue(mockIncidents);
+    vi.spyOn(apiClient, 'getMonitoringMetrics').mockResolvedValue(mockMetrics);
+    vi.spyOn(apiClient, 'getMonitoredServices').mockResolvedValue(mockServices);
+    const getIncidentSpy = vi.spyOn(apiClient, 'getIncident').mockResolvedValue(mockIncidents[0]);
+
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Backend Connected')).toBeInTheDocument());
+
+    // Branding remains TrinetraAI
+    expect(screen.getByText('TrinetraAI')).toBeInTheDocument();
+
+    // Backend status container is not hidden on narrow screens
+    const statusPill = screen.getByTestId('backend-connection-pill');
+    expect(statusPill.parentElement?.className).not.toContain('hidden');
+
+    // Open Incidents and select an incident -> getIncident called once
+    await user.click(screen.getByRole('button', { name: /Incidents/i }));
+    await user.click(screen.getByText('INC-TEST01'));
+    await waitFor(() => {
+      expect(screen.getByTestId('incident-detail-panel')).toBeInTheDocument();
+    });
+    expect(getIncidentSpy).toHaveBeenCalledTimes(1);
+
+    // Toggling theme re-renders App but must NOT trigger redundant getIncident requests
+    await user.click(screen.getByRole('button', { name: /Switch to light theme/i }));
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+    expect(window.localStorage.getItem('trinetraai-theme')).toBe('light');
+    expect(getIncidentSpy).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: /Switch to dark theme/i }));
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(getIncidentSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-triggers BlurText reveal transition when text prop changes', () => {
+    const callbacks: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      callbacks.push(cb);
+      return callbacks.length;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    const { rerender } = render(<BlurText text="Operations Overview" />);
+    const el = screen.getByText('Operations Overview');
+    expect(el.className).toContain('opacity-0');
+
+    act(() => {
+      callbacks.shift()?.(16);
+    });
+    expect(el.className).toContain('opacity-100');
+
+    rerender(<BlurText text="System Monitoring" />);
+    const updatedEl = screen.getByText('System Monitoring');
+    expect(updatedEl.className).toContain('opacity-0');
+
+    act(() => {
+      callbacks.shift()?.(32);
+    });
+    expect(updatedEl.className).toContain('opacity-100');
   });
 });

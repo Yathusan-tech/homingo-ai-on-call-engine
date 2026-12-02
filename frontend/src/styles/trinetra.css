@@ -78,6 +78,40 @@
 }
 
 @layer base {
+  :root {
+    color-scheme: light;
+    --bg-surface: var(--color-light-surface-container);
+    --bg-elevated: var(--color-light-surface-container-low);
+    --bg-hover: var(--color-light-surface-container-high);
+    --border-subtle: var(--color-light-outline-variant);
+    --border-strong: var(--color-light-outline);
+    --text-primary: var(--color-light-on-surface);
+    --text-secondary: var(--color-light-on-surface-variant);
+    --text-muted: #6E6D66;
+    --accent-blue: var(--color-light-primary-text);
+    --accent-indigo: var(--color-light-primary);
+    --sev-critical: var(--color-light-critical-text);
+    --sev-medium: var(--color-light-warning);
+    --status-healthy: var(--color-light-healthy);
+  }
+
+  :root.dark {
+    color-scheme: dark;
+    --bg-surface: var(--color-dark-surface-container);
+    --bg-elevated: var(--color-dark-surface-container-low);
+    --bg-hover: var(--color-dark-surface-container-high);
+    --border-subtle: var(--color-dark-outline-variant);
+    --border-strong: var(--color-dark-outline);
+    --text-primary: var(--color-dark-on-surface);
+    --text-secondary: var(--color-dark-on-surface-variant);
+    --text-muted: #9B8F87;
+    --accent-blue: var(--color-dark-primary-text);
+    --accent-indigo: var(--color-dark-primary);
+    --sev-critical: var(--color-dark-critical-text);
+    --sev-medium: var(--color-dark-warning);
+    --status-healthy: var(--color-dark-healthy);
+  }
+
   body {
     font-family: var(--font-sans);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
@@ -117,16 +151,20 @@
     @apply text-sm font-semibold text-light-on-surface dark:text-dark-on-surface;
   }
 
+  .card-subtitle {
+    @apply mt-0.5 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant;
+  }
+
   .btn {
-    @apply inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high disabled:opacity-50 disabled:cursor-not-allowed transition-colors;
+    @apply inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer;
   }
 
   .btn-primary {
-    @apply border-light-primary/40 bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary hover:opacity-90;
+    @apply border-light-primary/40 bg-light-primary text-light-on-primary hover:bg-light-primary dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary hover:opacity-90;
   }
 
   .btn-danger {
-    @apply border-light-critical/40 bg-light-critical text-light-on-critical dark:bg-dark-critical dark:text-dark-on-critical hover:opacity-90;
+    @apply border-light-critical/40 bg-light-critical text-light-on-critical hover:bg-light-critical dark:bg-dark-critical dark:text-dark-on-critical dark:hover:bg-dark-critical hover:opacity-90;
   }
 
   .btn-sm {
@@ -134,7 +172,7 @@
   }
 
   .badge {
-    @apply inline-flex items-center px-2 py-0.5 rounded text-[11px] font-mono font-medium uppercase tracking-wider border;
+    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono font-medium uppercase tracking-wider border;
   }
 
   .badge-status {
@@ -143,6 +181,22 @@
 
   .badge-synthetic {
     @apply bg-light-primary-container text-light-on-primary-container border-light-primary/30 dark:bg-dark-primary-container dark:text-dark-on-primary-container dark:border-dark-primary/30;
+  }
+
+  .badge-sev-critical {
+    @apply bg-light-critical-container text-light-on-critical-container border-light-critical/30 dark:bg-dark-critical-container dark:text-dark-on-critical-container dark:border-dark-critical/30;
+  }
+
+  .badge-sev-high {
+    @apply bg-light-warning-container text-light-on-warning-container border-light-warning/30 dark:bg-dark-warning-container dark:text-dark-on-warning-container dark:border-dark-warning/30;
+  }
+
+  .badge-sev-medium {
+    @apply bg-light-primary-container text-light-on-primary-container border-light-primary/30 dark:bg-dark-primary-container dark:text-dark-on-primary-container dark:border-dark-primary/30;
+  }
+
+  .badge-sev-low {
+    @apply bg-light-surface-container-high text-light-on-surface-variant border-light-outline-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant dark:border-dark-outline-variant;
   }
 
   .badge-health-healthy {
@@ -158,7 +212,15 @@
   }
 
   .alert-banner {
-    @apply flex items-center justify-between gap-3 px-4 py-3 rounded border text-xs;
+    @apply flex flex-wrap items-start justify-between gap-3 px-4 py-3 rounded border text-xs;
+  }
+
+  .alert-banner-body {
+    @apply flex items-start gap-2.5 flex-1 min-w-0 basis-56;
+  }
+
+  .alert-banner-body > div {
+    @apply min-w-0 break-words;
   }
 
   .alert-banner.error {
@@ -175,8 +237,46 @@
 
   .form-input,
   .form-select,
-  .form-textarea {
-    @apply w-full px-3 py-1.5 text-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant/60 dark:placeholder:text-dark-on-surface-variant/60;
+  .form-textarea,
+  .input-control,
+  .select-control {
+    @apply px-3 py-1.5 text-xs rounded border border-light-outline dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant/70 dark:placeholder:text-dark-on-surface-variant/70 disabled:opacity-60 disabled:cursor-not-allowed;
+  }
+
+  .form-input,
+  .form-select,
+  .form-textarea,
+  .form-field .input-control,
+  .form-field .select-control {
+    @apply w-full;
+  }
+
+  .form-grid {
+    @apply grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3 mb-3;
+  }
+
+  .form-field {
+    @apply flex flex-col gap-1.5;
+  }
+
+  .form-field label {
+    @apply text-xs font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant;
+  }
+
+  .filter-bar {
+    @apply flex flex-wrap items-center gap-3 mb-3.5;
+  }
+
+  .two-col-grid {
+    @apply grid grid-cols-1 lg:grid-cols-2 gap-5;
+  }
+
+  .kpi-grid {
+    @apply grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4;
+  }
+
+  .table-wrapper {
+    @apply w-full max-w-full overflow-x-auto;
   }
 
   .data-table {
@@ -184,19 +284,75 @@
   }
 
   .data-table th {
-    @apply py-2 px-3 font-medium uppercase tracking-wider text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant;
+    @apply py-2 px-3 font-medium uppercase tracking-wider text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant whitespace-nowrap;
   }
 
   .data-table td {
     @apply py-2.5 px-3 border-b border-light-outline-variant/60 dark:border-dark-outline-variant/60 align-top;
   }
 
+  .data-table tbody tr {
+    @apply cursor-pointer transition-colors;
+  }
+
   .data-table tbody tr:hover {
     @apply bg-light-surface-container-low/60 dark:bg-dark-surface-container-low/60;
   }
 
+  .data-table tbody tr.selected-row {
+    @apply bg-light-primary-container/40 dark:bg-dark-primary-container/60;
+  }
+
+  .log-box {
+    @apply font-mono text-xs p-3 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest text-light-on-surface dark:text-dark-on-surface max-h-56 overflow-y-auto;
+  }
+
+  .log-line {
+    @apply py-1 border-b border-dashed border-light-outline-variant/60 dark:border-dark-outline-variant/60 break-words last:border-b-0;
+  }
+
+  .metric-kv-grid {
+    @apply grid grid-cols-1 sm:grid-cols-2 gap-2.5;
+  }
+
+  .metric-kv-item {
+    @apply p-2.5 rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low;
+  }
+
+  .metric-kv-key {
+    @apply text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant;
+  }
+
+  .metric-kv-val {
+    @apply mt-0.5 text-base font-semibold font-mono tabular-nums text-light-on-surface dark:text-dark-on-surface;
+  }
+
+  .chart-row {
+    @apply mb-3;
+  }
+
+  .chart-row-header {
+    @apply flex items-center justify-between text-xs mb-1;
+  }
+
+  .bar-track {
+    @apply w-full h-2.5 rounded-full overflow-hidden bg-light-surface-container-high dark:bg-dark-surface-container-high;
+  }
+
+  .bar-fill {
+    @apply h-full rounded-full transition-all duration-200;
+  }
+
   .empty-state {
-    @apply py-8 text-center text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant;
+    @apply py-8 px-5 text-center text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant border border-dashed border-light-outline-variant dark:border-dark-outline-variant rounded flex flex-col items-center gap-1.5;
+  }
+
+  .empty-state h3 {
+    @apply text-sm font-semibold text-light-on-surface dark:text-dark-on-surface m-0;
+  }
+
+  .empty-state p {
+    @apply max-w-lg text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant m-0;
   }
 
   .code-block {

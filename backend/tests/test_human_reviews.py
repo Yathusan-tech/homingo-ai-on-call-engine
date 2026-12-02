@@ -464,3 +464,46 @@ class TestHumanReviewEndpoints:
             assert hist["total_reviews"] == 8
             unique_ids = {item["review_id"] for item in hist["reviews"]}
             assert len(unique_ids) == 8
+
+    def test_review_read_failures_roll_back_session_and_return_500(
+        self,
+        test_client: TestClient,
+        monkeypatch,
+    ) -> None:
+        from sqlalchemy.exc import SQLAlchemyError
+        from sqlalchemy.orm import Session
+
+        _create_incident_and_investigate(test_client, "INC-REV-READ-ERR")
+
+        rollback_calls: list[bool] = []
+        orig_rollback = Session.rollback
+        orig_scalars = Session.scalars
+
+        def tracking_rollback(self):  # type: ignore[no-untyped-def]
+            rollback_calls.append(True)
+            return orig_rollback(self)
+
+        # Fail on the review table query (second scalars call after loading investigation report)
+        call_count = {"n": 0}
+
+        def fail_on_second_scalars(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+            call_count["n"] += 1
+            if call_count["n"] >= 2:
+                raise SQLAlchemyError("simulated review history read failure")
+            return orig_scalars(self, *args, **kwargs)
+
+        monkeypatch.setattr(Session, "rollback", tracking_rollback)
+        monkeypatch.setattr(Session, "scalars", fail_on_second_scalars)
+
+        list_resp = test_client.get("/api/v1/incidents/INC-REV-READ-ERR/investigation/reviews")
+        assert list_resp.status_code == 500
+        assert "review history" in list_resp.json()["detail"].lower()
+        assert len(rollback_calls) == 1
+
+        call_count["n"] = 0
+        get_resp = test_client.get(
+            "/api/v1/incidents/INC-REV-READ-ERR/investigation/reviews/REV-123456789012"
+        )
+        assert get_resp.status_code == 500
+        assert "review record" in get_resp.json()["detail"].lower()
+        assert len(rollback_calls) == 2

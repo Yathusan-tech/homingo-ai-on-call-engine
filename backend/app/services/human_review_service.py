@@ -99,6 +99,7 @@ class HumanReviewService:
                 )
             ).first()
         except SQLAlchemyError as exc:
+            session.rollback()
             raise InvestigationPersistenceError(
                 "Failed to query investigation report from SQLite."
             ) from exc
@@ -249,6 +250,7 @@ class HumanReviewService:
             )
             rows = list(session.scalars(stmt).all())
         except SQLAlchemyError as exc:
+            session.rollback()
             raise ReviewPersistenceError(
                 "Failed to query human review history from SQLite."
             ) from exc
@@ -291,6 +293,7 @@ class HumanReviewService:
             )
             row = session.scalars(stmt).first()
         except SQLAlchemyError as exc:
+            session.rollback()
             raise ReviewPersistenceError(
                 "Failed to query human review record from SQLite."
             ) from exc

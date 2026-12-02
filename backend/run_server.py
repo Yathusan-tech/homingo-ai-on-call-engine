@@ -231,14 +231,41 @@ def _is_port_open(host: str, port: int) -> bool:
 
 
 def _probe_health(host: str, port: int) -> tuple[bool, dict[str, Any] | None, str]:
-    """Probes `GET /health` and returns `(ok, payload, detail)`."""
+    """Probes `GET /health` and returns `(ready, payload, detail)`.
+
+    Distinguishes HTTP 200 reachability from full application readiness:
+    - Returns `(True, data, ...)` only when HTTP 200 reports `status == "healthy"`
+      and `database == "connected"`.
+    - Returns `(False, data, "HTTP 200 DEGRADED ...")` when the backend is HTTP-reachable
+      but reports degraded status or an unconnected database.
+    """
     url = f"http://{host}:{port}/health"
     try:
         with urllib.request.urlopen(url, timeout=2.0) as resp:
             body_text = resp.read().decode("utf-8")
             if resp.status == 200:
                 data = json.loads(body_text)
-                return (True, data, f"HTTP 200 (status={data.get('status')}, database={data.get('database')})")
+                if not isinstance(data, dict):
+                    return (False, None, "HTTP 200 invalid health payload (expected JSON object)")
+                app_status = data.get("status")
+                db_status = data.get("database")
+                if app_status == "healthy" and db_status == "connected":
+                    return (
+                        True,
+                        data,
+                        f"HTTP 200 (status={app_status}, database={db_status})",
+                    )
+                if app_status == "degraded" or db_status == "error":
+                    return (
+                        False,
+                        data,
+                        f"HTTP 200 DEGRADED (status={app_status}, database={db_status})",
+                    )
+                return (
+                    False,
+                    data,
+                    f"HTTP 200 unexpected health payload (status={app_status}, database={db_status})",
+                )
             return (False, None, f"HTTP {resp.status}")
     except urllib.error.HTTPError as exc:
         return (False, None, f"HTTP {exc.code}")
@@ -429,10 +456,19 @@ def _cmd_start(host: str, port: int, log_level: str) -> int:
         existing_pid = int(existing.get("server_pid", 0))
         is_valid, reason = _is_expected_backend_process(existing_pid)
         if is_valid:
-            print(
-                f"Backend server is ALREADY RUNNING (PID {existing_pid}) "
-                f"on http://{existing.get('host', host)}:{existing.get('port', port)}."
-            )
+            running_host = str(existing.get("host", host))
+            running_port = int(existing.get("port", port))
+            ready, _, health_detail = _probe_health(running_host, running_port)
+            if ready:
+                print(
+                    f"Backend server is ALREADY RUNNING (PID {existing_pid}) "
+                    f"on http://{running_host}:{running_port}."
+                )
+            else:
+                print(
+                    f"WARNING: Backend server is ALREADY RUNNING (PID {existing_pid}) "
+                    f"on http://{running_host}:{running_port}, but health is not ready ({health_detail})."
+                )
             print("Run 'status' to inspect or 'stop' to shut it down cleanly.")
             return 0
         print(f"Cleaning stale PID file ({reason}).")

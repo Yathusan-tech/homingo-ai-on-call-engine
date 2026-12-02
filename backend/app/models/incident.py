@@ -202,15 +202,32 @@ class IncidentCreate(BaseModel):
         for key, val in value.items():
             if not isinstance(key, str) or not key.strip():
                 raise ValueError("Metric keys must be non-empty strings.")
+            normalized_key = key.strip()
+            if normalized_key in validated:
+                raise ValueError(
+                    f"Duplicate metric key '{normalized_key}' after trimming whitespace."
+                )
             if isinstance(val, bool) or not isinstance(val, (int, float)):
-                raise ValueError(f"Metric '{key}' must be a numeric value.")
-            if math.isnan(val) or math.isinf(val):
-                raise ValueError(f"Metric '{key}' cannot be NaN or infinite.")
-            if float(val) < 0.0:
-                raise ValueError(f"Metric '{key}' cannot be negative.")
-            if key == "error_rate" and not (0.0 <= float(val) <= 1.0):
+                raise ValueError(f"Metric '{normalized_key}' must be a numeric value.")
+            try:
+                numeric_val = float(val)
+            except OverflowError as exc:
+                raise ValueError(
+                    f"Metric '{normalized_key}' cannot be NaN or infinite."
+                ) from exc
+            if math.isnan(numeric_val) or math.isinf(numeric_val):
+                raise ValueError(f"Metric '{normalized_key}' cannot be NaN or infinite.")
+            if numeric_val < 0.0:
+                raise ValueError(f"Metric '{normalized_key}' cannot be negative.")
+            if normalized_key == "error_rate" and not (0.0 <= numeric_val <= 1.0):
                 raise ValueError("Metric 'error_rate' must be between 0.0 and 1.0.")
-            validated[key.strip()] = float(val)
+            if normalized_key in ("cpu_usage_percent", "memory_usage_percent") and not (
+                0.0 <= numeric_val <= 100.0
+            ):
+                raise ValueError(
+                    f"Metric '{normalized_key}' must be between 0.0 and 100.0."
+                )
+            validated[normalized_key] = numeric_val
         return validated
 
 

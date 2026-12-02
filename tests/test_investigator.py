@@ -24,6 +24,7 @@ from ai_engine import (
     LLMTimeoutError,
     MissingAPIKeyError,
     MockLLMClient,
+    SYSTEM_PROMPT,
     build_investigation_prompt,
     contains_suspicious_prompt_injection,
     investigate_incident,
@@ -331,6 +332,100 @@ class TestIncidentInvestigator:
         assert exit_code == 0
         assert "[MOCK DEMONSTRATION MODE]" in captured.out
         assert '"incident_id": "INC-001"' in captured.out
+
+    def test_system_prompt_confidence_thresholds_match_schema(self) -> None:
+        assert "below 0.4" in SYSTEM_PROMPT
+        assert "0.0 <= score < 0.4" in SYSTEM_PROMPT
+        assert "0.4 <= score < 0.75" in SYSTEM_PROMPT
+        assert "0.75 <= score <= 1.0" in SYSTEM_PROMPT
+        assert "below 0.5" not in SYSTEM_PROMPT
+
+    def test_mock_cpu_saturation_with_generic_logs_returns_completed_report(self) -> None:
+        cpu_incident = {
+            "incident_id": "INC-CPU-01",
+            "service": "compute-worker",
+            "severity": "high",
+            "logs": ["Worker tick completed", "Heartbeat acknowledged"],
+            "metrics": {
+                "error_rate": 0.01,
+                "response_time_ms": 220,
+                "cpu_usage_percent": 94.5,
+            },
+        }
+        report = IncidentInvestigator(llm_client=MockLLMClient()).investigate(cpu_incident)
+
+        assert report.investigation_status == InvestigationStatus.COMPLETED
+        assert report.confidence.level == ConfidenceLevel.MEDIUM
+        assert 0.4 <= report.confidence.score < 0.75
+        assert "cpu saturation" in report.likely_root_cause.lower()
+        assert "memory" not in report.likely_root_cause.lower()
+        metric_refs = {ev.reference for ev in report.supporting_evidence if ev.source_type == "metric"}
+        assert "cpu_usage_percent=94.5" in metric_refs
+        assert all(action.safety_note for action in report.recommended_actions)
+
+    def test_mock_memory_saturation_with_generic_logs_returns_completed_report(self) -> None:
+        mem_incident = {
+            "incident_id": "INC-MEM-01",
+            "service": "cache-proxy",
+            "severity": "high",
+            "logs": ["Routine request served", "Health check ok"],
+            "metrics": {
+                "error_rate": 0.0,
+                "response_time_ms": 180,
+                "memory_usage_percent": 92.0,
+            },
+        }
+        report = IncidentInvestigator(llm_client=MockLLMClient()).investigate(mem_incident)
+
+        assert report.investigation_status == InvestigationStatus.COMPLETED
+        assert report.confidence.level == ConfidenceLevel.MEDIUM
+        assert 0.4 <= report.confidence.score < 0.75
+        assert "memory saturation" in report.likely_root_cause.lower()
+        assert "cpu" not in report.likely_root_cause.lower()
+        metric_refs = {ev.reference for ev in report.supporting_evidence if ev.source_type == "metric"}
+        assert "memory_usage_percent=92.0" in metric_refs
+        assert all(action.safety_note for action in report.recommended_actions)
+
+    def test_mock_combined_cpu_and_memory_saturation_with_generic_logs(self) -> None:
+        combined_incident = {
+            "incident_id": "INC-RES-01",
+            "service": "analytics-engine",
+            "severity": "critical",
+            "logs": ["Batch heartbeat normal"],
+            "metrics": {
+                "error_rate": 0.02,
+                "response_time_ms": 400,
+                "cpu_usage_percent": 96.0,
+                "memory_usage_percent": 91.5,
+            },
+        }
+        report = IncidentInvestigator(llm_client=MockLLMClient()).investigate(combined_incident)
+
+        assert report.investigation_status == InvestigationStatus.COMPLETED
+        assert report.confidence.level == ConfidenceLevel.MEDIUM
+        assert "cpu and memory resource saturation" in report.likely_root_cause.lower()
+        metric_refs = {ev.reference for ev in report.supporting_evidence if ev.source_type == "metric"}
+        assert "cpu_usage_percent=96.0" in metric_refs
+        assert "memory_usage_percent=91.5" in metric_refs
+
+    def test_mock_below_resource_saturation_threshold_remains_insufficient_evidence(self) -> None:
+        nominal_incident = {
+            "incident_id": "INC-NOM-01",
+            "service": "edge-gateway",
+            "severity": "low",
+            "logs": ["Routine request served"],
+            "metrics": {
+                "error_rate": 0.01,
+                "response_time_ms": 250,
+                "cpu_usage_percent": 89.9,
+                "memory_usage_percent": 89.9,
+            },
+        }
+        report = IncidentInvestigator(llm_client=MockLLMClient()).investigate(nominal_incident)
+
+        assert report.investigation_status == InvestigationStatus.INSUFFICIENT_EVIDENCE
+        assert report.confidence.level == ConfidenceLevel.LOW
+        assert report.confidence.score < 0.4
 
 
 def investigator_helper_validate(data: dict):

@@ -459,3 +459,75 @@ class TestMonitoringAndDetection:
 
         assert response.status_code == 500
         assert "find active incident" in response.json()["detail"].lower()
+
+    def test_blank_recent_logs_rejected_without_poisoning_collector_or_metrics(
+        self,
+        test_client: TestClient,
+    ) -> None:
+        baseline_resp = test_client.get("/api/v1/monitoring/metrics")
+        assert baseline_resp.status_code == 200
+        baseline_payment = next(
+            s for s in baseline_resp.json()["services"] if s["service"] == "payment-api"
+        )
+
+        invalid_simulations = [
+            {
+                "service": "payment-api",
+                "health_status": "degraded",
+                "error_rate": 0.50,
+                "response_time_ms": 2500.0,
+                "recent_logs": [""],
+            },
+            {
+                "service": "payment-api",
+                "health_status": "degraded",
+                "error_rate": 0.50,
+                "response_time_ms": 2500.0,
+                "recent_logs": ["   "],
+            },
+            {
+                "service": "payment-api",
+                "health_status": "degraded",
+                "error_rate": 0.50,
+                "recent_logs": ["[SYNTHETIC] Valid line", "   "],
+            },
+            {
+                "service": "payment-api",
+                "health_status": "degraded",
+                "error_rate": True,
+                "recent_logs": ["[SYNTHETIC] Boolean error rate"],
+            },
+        ]
+
+        for payload in invalid_simulations:
+            resp = test_client.post("/api/v1/monitoring/simulate", json=payload)
+            assert resp.status_code == 422
+
+        # Collector state must remain completely untouched after rejected simulations
+        after_metrics = test_client.get("/api/v1/monitoring/metrics")
+        assert after_metrics.status_code == 200
+        assert after_metrics.json()["newly_detected_incidents"] == []
+        after_payment = next(
+            s for s in after_metrics.json()["services"] if s["service"] == "payment-api"
+        )
+        assert after_payment["health_status"] == baseline_payment["health_status"]
+        assert after_payment["error_rate"] == baseline_payment["error_rate"]
+        assert after_payment["response_time_ms"] == baseline_payment["response_time_ms"]
+        assert after_payment["recent_logs"] == baseline_payment["recent_logs"]
+
+        services_resp = test_client.get("/api/v1/monitoring/services")
+        assert services_resp.status_code == 200
+
+        # Valid empty recent_logs list still succeeds using synthetic fallback log on rule trigger
+        empty_logs_resp = test_client.post(
+            "/api/v1/monitoring/simulate",
+            json={
+                "service": "payment-api",
+                "health_status": "degraded",
+                "error_rate": 0.30,
+                "response_time_ms": 200.0,
+                "recent_logs": [],
+            },
+        )
+        assert empty_logs_resp.status_code == 200
+        assert len(empty_logs_resp.json()["newly_detected_incidents"]) == 1

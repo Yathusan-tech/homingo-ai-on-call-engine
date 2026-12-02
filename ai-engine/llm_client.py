@@ -260,8 +260,16 @@ class MockLLMClient(BaseLLMClient):
         has_specific_log_signal = any(kw in logs_lower for kw in actionable_keywords)
         high_error_rate = (metrics_dict.get("error_rate") or 0.0) >= 0.05
         high_latency = (metrics_dict.get("response_time_ms") or 0.0) >= 1000.0
+        high_cpu = (metrics_dict.get("cpu_usage_percent") or 0.0) >= 90.0
+        high_memory = (metrics_dict.get("memory_usage_percent") or 0.0) >= 90.0
+        has_resource_saturation = high_cpu or high_memory
 
-        if not has_specific_log_signal and not high_error_rate and not high_latency:
+        if (
+            not has_specific_log_signal
+            and not high_error_rate
+            and not high_latency
+            and not has_resource_saturation
+        ):
             return {
                 "incident_id": incident.incident_id,
                 "incident_summary": (
@@ -304,6 +312,12 @@ class MockLLMClient(BaseLLMClient):
                 "investigation_status": "insufficient_evidence",
                 "is_mock": True,
             }
+
+        incident_summary = (
+            f"[MOCK INVESTIGATION] Service '{incident.service}' experienced a "
+            f"{incident.severity.value}-severity incident characterized by observed log errors "
+            f"and degraded service metrics."
+        )
 
         # Check for database / connection issues (matches sample_incident.json)
         if "database" in logs_lower or "connection" in logs_lower:
@@ -348,6 +362,112 @@ class MockLLMClient(BaseLLMClient):
                     "safety_note": "Deploy via standard reviewed CI/CD pipeline after incident resolution.",
                 },
             ]
+        elif has_resource_saturation:
+            sat_parts: list[str] = []
+            if high_cpu:
+                sat_parts.append(f"cpu_usage_percent={metrics_dict['cpu_usage_percent']}")
+            if high_memory:
+                sat_parts.append(f"memory_usage_percent={metrics_dict['memory_usage_percent']}")
+            metric_details = " and ".join(sat_parts)
+
+            incident_summary = (
+                f"[MOCK INVESTIGATION] Service '{incident.service}' experienced a "
+                f"{incident.severity.value}-severity resource saturation incident ({metric_details})."
+            )
+            confidence_score = 0.70
+            confidence_level = "medium"
+            if high_cpu and high_memory:
+                pressure_label = "compute and memory pressure"
+            elif high_cpu:
+                pressure_label = "compute pressure"
+            else:
+                pressure_label = "memory pressure"
+
+            if has_specific_log_signal:
+                rationale = (
+                    f"Observed telemetry exceeds the 90% resource saturation threshold ({metric_details}) "
+                    f"with corroborating log signals indicating acute {pressure_label}."
+                )
+            else:
+                rationale = (
+                    f"Observed telemetry exceeds the 90% resource saturation threshold ({metric_details}), "
+                    f"indicating acute {pressure_label} even without specific error signatures in logs."
+                )
+            uncertainty = (
+                "The supplied metrics confirm resource saturation from the service telemetry perspective, "
+                "but do not isolate whether the root driver is an organic traffic spike, inefficient code path, "
+                "memory leak, noisy neighbor contention, or undersized container limits."
+            )
+
+            if high_cpu and high_memory:
+                root_cause = (
+                    f"CPU and memory resource saturation in service '{incident.service}' "
+                    f"({metric_details}), indicating host or container resource exhaustion."
+                )
+                actions = [
+                    {
+                        "action": (
+                            f"Capture read-only CPU and memory profiles for service '{incident.service}' "
+                            "to identify hot execution paths and allocation growth."
+                        ),
+                        "priority": "immediate",
+                        "safety_note": "Read-only diagnostic profiling; do not restart instances without on-call review.",
+                    },
+                    {
+                        "action": (
+                            f"Review container CPU/memory limits, workload concurrency, and autoscaling headroom "
+                            f"for service '{incident.service}'."
+                        ),
+                        "priority": "short_term",
+                        "safety_note": "Requires human on-call approval before modifying live capacity or limits.",
+                    },
+                ]
+            elif high_cpu:
+                root_cause = (
+                    f"CPU saturation in service '{incident.service}' ({metric_details}), "
+                    "indicating compute exhaustion or a high-CPU execution loop."
+                )
+                actions = [
+                    {
+                        "action": (
+                            f"Capture a read-only CPU profile and inspect active worker threads "
+                            f"for service '{incident.service}'."
+                        ),
+                        "priority": "immediate",
+                        "safety_note": "Read-only profiling check; do not terminate workers without on-call review.",
+                    },
+                    {
+                        "action": (
+                            f"Review CPU quotas, recent deployments, and request concurrency "
+                            f"for service '{incident.service}'."
+                        ),
+                        "priority": "short_term",
+                        "safety_note": "Requires human on-call approval before scaling or rolling back.",
+                    },
+                ]
+            else:
+                root_cause = (
+                    f"Memory saturation in service '{incident.service}' ({metric_details}), "
+                    "indicating sustained memory pressure, cache growth, or a potential memory leak."
+                )
+                actions = [
+                    {
+                        "action": (
+                            f"Inspect heap usage, garbage-collection activity, and in-memory cache growth "
+                            f"for service '{incident.service}'."
+                        ),
+                        "priority": "immediate",
+                        "safety_note": "Read-only diagnostic inspection; capture heap evidence before any restart.",
+                    },
+                    {
+                        "action": (
+                            f"Review container memory limits and recent release changes "
+                            f"for service '{incident.service}'."
+                        ),
+                        "priority": "short_term",
+                        "safety_note": "Requires human on-call approval before adjusting limits or recycling instances.",
+                    },
+                ]
         else:
             root_cause = (
                 f"Application error and performance degradation in service '{incident.service}' "
@@ -380,11 +500,7 @@ class MockLLMClient(BaseLLMClient):
 
         return {
             "incident_id": incident.incident_id,
-            "incident_summary": (
-                f"[MOCK INVESTIGATION] Service '{incident.service}' experienced a "
-                f"{incident.severity.value}-severity incident characterized by observed log errors "
-                f"and degraded service metrics."
-            ),
+            "incident_summary": incident_summary,
             "likely_root_cause": root_cause,
             "confidence": {
                 "score": confidence_score,

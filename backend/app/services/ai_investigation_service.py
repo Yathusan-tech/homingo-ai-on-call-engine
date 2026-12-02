@@ -171,6 +171,7 @@ class InvestigationService:
             )
             record = session.scalars(stmt).first()
         except SQLAlchemyError as exc:
+            session.rollback()
             raise InvestigationPersistenceError(
                 "Failed to query investigation report from SQLite."
             ) from exc
