@@ -1,3 +1,7 @@
+<p>
+  <img src="logo.png" alt="TrinetraAI Logo" width="120" />
+</p>
+
 # TrinetraAI
 ### AI-Powered Incident Investigation and Human-in-the-Loop Response Platform
 

@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
-import { BlurText, OrbitMark } from './components/MotionPrimitives';
+import { BlurText } from './components/MotionPrimitives';
 import { apiClient, getApiBaseUrl } from './services/api';
 import type {
   HealthResponse,
@@ -178,13 +178,16 @@ function DashboardShell() {
         aria-label="Primary Navigation"
       >
         <div>
-          <div className="px-4 py-4 border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center gap-3">
-            <OrbitMark className="w-8 h-8 shrink-0" />
+          <div className="px-4 py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center gap-3">
+            <div className="w-14 h-11 sm:w-16 sm:h-12 shrink-0 rounded-xl bg-white/95 shadow-xs ring-1 ring-light-outline-variant/50 dark:ring-white/15 flex items-center justify-center overflow-hidden">
+              <img
+                src="/logo.png"
+                alt="TrinetraAI"
+                className="w-full h-full object-cover object-[50%_18%] origin-center scale-[2.0]"
+              />
+            </div>
             <div className="min-w-0">
-              <p className="text-sm font-semibold tracking-tight text-light-on-surface dark:text-dark-on-surface">
-                TrinetraAI
-              </p>
-              <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+              <p className="text-[11px] leading-snug text-light-on-surface-variant dark:text-dark-on-surface-variant">
                 Three perspectives. One reliable operation.
               </p>
             </div>

@@ -896,8 +896,10 @@ describe('Stage 3 Frontend Styling & Reliability Regressions', () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText('Backend Connected')).toBeInTheDocument());
 
-    // Branding remains TrinetraAI
-    expect(screen.getByText('TrinetraAI')).toBeInTheDocument();
+    // Branding remains TrinetraAI via logo image
+    const brandLogo = screen.getByRole('img', { name: /TrinetraAI/i });
+    expect(brandLogo).toBeInTheDocument();
+    expect(brandLogo).toHaveAttribute('src', '/logo.png');
 
     // Backend status container is not hidden on narrow screens
     const statusPill = screen.getByTestId('backend-connection-pill');
