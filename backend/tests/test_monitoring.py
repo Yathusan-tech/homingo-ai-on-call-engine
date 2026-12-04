@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -503,7 +504,7 @@ class TestMonitoringAndDetection:
             resp = test_client.post("/api/v1/monitoring/simulate", json=payload)
             assert resp.status_code == 422
 
-        # Collector state must remain completely untouched after rejected simulations
+        # Collector state must remain completely untouched after rejected simulations.
         after_metrics = test_client.get("/api/v1/monitoring/metrics")
         assert after_metrics.status_code == 200
         assert after_metrics.json()["newly_detected_incidents"] == []
@@ -518,7 +519,7 @@ class TestMonitoringAndDetection:
         services_resp = test_client.get("/api/v1/monitoring/services")
         assert services_resp.status_code == 200
 
-        # Valid empty recent_logs list still succeeds using synthetic fallback log on rule trigger
+        # Valid empty recent_logs list still succeeds using synthetic fallback log on rule trigger.
         empty_logs_resp = test_client.post(
             "/api/v1/monitoring/simulate",
             json={
@@ -531,3 +532,26 @@ class TestMonitoringAndDetection:
         )
         assert empty_logs_resp.status_code == 200
         assert len(empty_logs_resp.json()["newly_detected_incidents"]) == 1
+
+    def test_non_finite_telemetry_values_are_rejected(self) -> None:
+        invalid_values = (float("nan"), float("inf"), float("-inf"))
+        metric_fields = (
+            "error_rate",
+            "response_time_ms",
+            "cpu_usage_percent",
+            "memory_usage_percent",
+        )
+
+        for field in metric_fields:
+            for value in invalid_values:
+                try:
+                    SyntheticTelemetryUpdate(
+                        service="validation-test",
+                        **{field: value},
+                    )
+                except ValidationError:
+                    continue
+
+                raise AssertionError(
+                    f"{field} should reject non-finite value {value}"
+                )
